@@ -24,24 +24,50 @@ function setEdges(h) {
   }
 }
 
+// A 15 cm step between tracked frames indicates an origin discontinuity.
+// This threshold applies to a change in position, never to a player's stature.
+const VERTICAL_JUMP = 0.15;
+
 export class XRInput {
   constructor(renderer) {
     this.renderer = renderer;
-    this.hands = { left: makeHand(), right: makeHand() };
     this.sources = { left: null, right: null };
     this.head = { position: new THREE.Vector3(0, 1.6, 0), quaternion: new THREE.Quaternion() };
-    this.requestPlacement();
+    this.reset();
   }
 
-  reset() {
+  reset({ vr = false, floorSpace = null } = {}) {
     this.hands = { left: makeHand(), right: makeHand() };
     this.sources.left = this.sources.right = null;
+    this.vr = vr;
+    this.floorSpace = floorSpace;
+    this.floorY = 0;
+    this.measuredFloorY = 0;
+    this.lastEyeHeight = null;
     this.requestPlacement();
   }
 
   requestPlacement() {
     this.placementPending = true;
     this.headValid = false;
+  }
+
+  _placeFloor(frame, ref, y) {
+    // Both poses must be expressed in the same frame and reference space.
+    // A missing room-scale pose must not discard the last calibration.
+    const floor = this.floorSpace && frame.getPose(this.floorSpace, ref);
+    const measured = floor?.transform.position.y;
+    const expected = this.lastEyeHeight == null ? null : y - this.lastEyeHeight;
+    if (Number.isFinite(measured)) {
+      // Honour an updated calibration even if the head hasn't moved.
+      const changed = Math.abs(measured - this.measuredFloorY) > 0.005;
+      this.measuredFloorY = measured;
+      if (changed || expected == null || Math.abs(measured - expected) < VERTICAL_JUMP) return measured;
+    }
+    // If both origins jumped together, or only local-floor is available,
+    // preserve the last tracked distance above the floor across that jump.
+    if (expected != null && Math.abs(this.floorY - expected) >= VERTICAL_JUMP) return expected;
+    return this.floorY;
   }
 
   poll(frame) {
@@ -55,10 +81,20 @@ export class XRInput {
       // A reset can briefly deliver the old pose, or the new origin can
       // settle a few frames late. Require two nearby tracked samples.
       const distanceSq = this.head.position.distanceToSquared(t.position);
-      if (!this.placementPending && distanceSq > 0.65 ** 2) this.requestPlacement();
-      if (this.placementPending && this.headValid && distanceSq < 0.2 ** 2) {
+      const dy = Math.abs(t.position.y - this.head.position.y);
+      if (!this.placementPending && (distanceSq > 0.65 ** 2 || (this.vr && dy >= VERTICAL_JUMP))) this.requestPlacement();
+      if (this.placementPending && this.headValid && distanceSq < 0.2 ** 2 && (!this.vr || dy < 0.04)) {
         out.placeRoom = true;
         this.placementPending = false;
+        if (this.vr) {
+          this.floorY = this._placeFloor(frame, ref, t.position.y);
+          out.floorY = this.floorY;
+        }
+      }
+      // Real movement updates the measurement, never the floor. While the
+      // origin settles, keep the last height from before the reset.
+      if (this.vr && !this.placementPending && t.position.y > this.floorY) {
+        this.lastEyeHeight = t.position.y - this.floorY;
       }
       this.head.position.set(t.position.x, t.position.y, t.position.z);
       this.head.quaternion.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);

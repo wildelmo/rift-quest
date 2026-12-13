@@ -255,6 +255,17 @@ these trials. Test the two stages back to back on Quest before drawing a
 conclusion about relative difficulty. In particular, compare an intact build
 with a pilot who finished the Gyre on the last ship.
 
+## Quest floor and recentering
+
+After a build, run `node tests/e2e/quest.mjs`. The VR check starts off centre
+at a seated eye height of 1.20 m. Moving the local origin down 11 cm leaves
+the physical floor fixed in the optional WebXR `bounded-floor` space. Both
+rendered eyes should stay 1.20 m above the observatory floor. The test then
+simulates a 0.9144 m tracking jump with no new floor measurement. The previous
+build, `34c84e9`, put the eyes at 2.1144 m. Check that repeated resets and a
+thumbstick click preserve the original height and that returning to the old
+origin during flight keeps the ship in the same place relative to the hand.
+
 ## Checks still needed on Quest 3
 
 1. Serve the build over HTTPS or use the USB localhost instructions. Test a

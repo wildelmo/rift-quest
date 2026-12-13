@@ -142,7 +142,6 @@ export class Room {
     this.walls = []; // { point, normal, matrixInv, poly } in arena local
     this.planeSource = [];
     this.virtualRoom = null;
-    this.eyeHeight = 1.5;
     this.planesVersion = 0;
     this.rifts = {};
     for (const [name, s] of Object.entries(RIFT_SLOTS)) {
@@ -188,7 +187,7 @@ export class Room {
   }
 
   /** Place the arena: origin at the comfortable hand position in front of the player. */
-  placeFromHead(headPos, headQuat) {
+  placeFromHead(headPos, headQuat, floorY = this.virtualRoom?.position.y ?? 0) {
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
     fwd.y = 0;
     if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
@@ -199,12 +198,9 @@ export class Room {
     this.arena.position.copy(origin);
     this.arena.rotation.set(0, yaw, 0);
     if (this.virtualRoom) {
-      // local-floor defines Y=0, but its horizontal origin need not be under
-      // the user. Move the scenery, never the tracked eyes or controllers.
-      // If tracking places the eyes near the floor or in the ceiling, keep
-      // the last usable seated/standing height until the next placement.
-      if (headPos.y >= 0.4 && headPos.y <= 2.3) this.eyeHeight = headPos.y;
-      this.virtualRoom.position.set(headPos.x, headPos.y - this.eyeHeight, headPos.z);
+      // Thumbstick recentering changes position and yaw in the same tracking
+      // space. Only a new XR placement supplies a new floor coordinate.
+      this.virtualRoom.position.set(headPos.x, floorY, headPos.z);
       this.virtualRoom.quaternion.copy(this.arena.quaternion);
       this.virtualRoom.updateMatrixWorld(true);
     }

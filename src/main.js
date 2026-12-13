@@ -163,7 +163,7 @@ function backToMenu() {
   ui.touch.hidden = true;
   ui.overlay.querySelector('#actions button:not([hidden])').focus({ preventScroll: true });
   if (fakeRoom) useFakeRoom();
-  room.placeFromHead(nominalHead.position, nominalHead.quaternion);
+  room.placeFromHead(nominalHead.position, nominalHead.quaternion, 0);
   game.hud.retilt();
   game.toTitle();
   renderer.setAnimationLoop(null);
@@ -231,7 +231,7 @@ async function startDesktop() {
   await wakeAudio();
   configureDisplay(renderer, settings, false);
   useFakeRoom();
-  room.placeFromHead(nominalHead.position, nominalHead.quaternion);
+  room.placeFromHead(nominalHead.position, nominalHead.quaternion, 0);
   placeDesktopCamera();
   ui.overlay.classList.add('hidden');
   camera.updateMatrixWorld();
@@ -257,12 +257,17 @@ async function startXR(kind) {
   // Both requests must begin in the original user gesture, before any awaits.
   const pendingAudio = wakeAudio();
   configureDisplay(renderer, settings, true);
-  let session;
+  let session, floorSpace = null;
   try {
     session = await navigator.xr.requestSession(sessionMode, {
       requiredFeatures: ['local-floor'],
-      optionalFeatures: kind === 'ar' ? ['plane-detection'] : [],
+      optionalFeatures: kind === 'ar' ? ['plane-detection'] : ['bounded-floor'],
     });
+    if (kind === 'vr') {
+      // Keep Three, both eyes and controllers in local-floor. Use only the
+      // calibrated floor of the room-scale space when it is available.
+      floorSpace = await session.requestReferenceSpace('bounded-floor').catch(() => null);
+    }
     await pendingAudio;
     beginFrames();
     await renderer.xr.setSession(session);
@@ -277,7 +282,7 @@ async function startXR(kind) {
   options.xr = true;
   options.passthrough = kind === 'ar';
   game.screens.showText = true;
-  xrInput.reset();
+  xrInput.reset({ vr: kind === 'vr', floorSpace });
   if (kind === 'vr') {
     useFakeRoom();
   } else {
@@ -293,6 +298,7 @@ async function startXR(kind) {
   const refSpace = renderer.xr.getReferenceSpace();
   const onReset = () => xrInput.requestPlacement();
   refSpace.addEventListener('reset', onReset);
+  floorSpace?.addEventListener('reset', onReset);
   session.addEventListener('visibilitychange', () => {
     lastTime = null;
     if (session.visibilityState !== 'visible') {
@@ -302,6 +308,8 @@ async function startXR(kind) {
   });
   session.addEventListener('end', () => {
     refSpace.removeEventListener('reset', onReset);
+    floorSpace?.removeEventListener('reset', onReset);
+    xrInput.reset();
     backToMenu();
   }, { once: true });
 }
@@ -375,7 +383,7 @@ function animate(time, frame) {
     }
     pollPlanes(frame, time, frameInput.placeRoom);
     if (frameInput.placeRoom) {
-      room.placeFromHead(frameInput.head.position, frameInput.head.quaternion);
+      room.placeFromHead(frameInput.head.position, frameInput.head.quaternion, frameInput.floorY);
       game.hud.retilt();
     }
   } else if (mode === 'desktop') {

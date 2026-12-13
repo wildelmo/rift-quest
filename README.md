@@ -40,9 +40,10 @@ counts down your protection after a hit.
 | Thumbstick click (paused / menus) | Recentre the arena in front of you. |
 
 Face the direction you want to play when you enter VR or hold the Meta button
-on the right controller to recentre. The observatory lines up with your position
-and keeps the floor level whether you're seated or standing. In mixed reality,
-the arena recentres and the walls stay aligned with your physical room.
+on the right controller to recentre. RIFT uses the floor calibrated in your Quest
+boundary when available and falls back to the browser's local floor.
+Sitting, standing and crouching leave the virtual floor in place. In mixed
+reality, the arena recentres and the walls stay aligned with your physical room.
 
 Point the controller beam at a menu button and pull the trigger to select it.
 **Exit Game** ends the headset session and stops all audio. Leaving through the

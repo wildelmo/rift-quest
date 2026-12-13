@@ -38,7 +38,7 @@ try {
     if (mode === 'vr') {
       // Start beyond the original right wall, looking sideways.
       await page.evaluate(() => {
-        window.quest.position.set(3.2, 1.72, -1.6);
+        window.quest.position.set(3.2, 1.20, -1.6);
         window.quest.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2);
       });
     }
@@ -80,22 +80,36 @@ try {
           [0, eyeHeight, 0], [0, eyeHeight, -1], [0, arenaY, -0.4], [0, arenaY, -3.8], [0, 0, -0.4],
         ]);
       };
-      await checkRoom(1.72, 1.72);
-      // Simulate a bad floor measurement on system recenter, then a
-      // calibrated seated pose. No reload or change to the camera rig.
-      for (const [worldHeight, eyeHeight] of [[3.45, 1.72], [1.18, 1.18]]) {
+      await checkRoom(1.20, 1.20);
+      // Move only the local origin, keeping the physical floor and headset
+      // fixed. Even a small offset must be read from bounded-floor.
+      await page.evaluate(() => {
+        const xr = window.__rift.renderer.xr;
+        const offset = new XRRigidTransform({ x: 0, y: -0.11, z: 0 });
+        xr.setReferenceSpace(xr.getReferenceSpace().getOffsetReferenceSpace(offset));
+        window.quest.recenter();
+      });
+      await checkRoom(1.31, 1.20);
+      await page.evaluate(() => {
+        window.__rift.renderer.xr.setReferenceSpace(null);
+        window.quest.recenter();
+      });
+      await checkRoom(1.20, 1.20);
+      // A three-foot origin change can still leave local-floor Y in a
+      // perfectly plausible range. Check rendered stereo eyes and scenery.
+      for (const y of [2.1144, 3.45, 1.20, 2.1144]) {
         await page.evaluate(y => {
           window.quest.recenter();
           window.quest.position.y = y;
-        }, worldHeight);
-        await checkRoom(worldHeight, eyeHeight);
+        }, y);
+        await checkRoom(y, 1.20);
       }
       await page.evaluate(() => { window.quest.position.x = 0.18; });
       await page.waitForFunction(() => window.__rift.game.headLocal.x > 0.17);
       await press('thumbstick', 1);
       await page.waitForFunction(() => Math.abs(window.__rift.game.headLocal.x) < 0.001);
       await press('thumbstick', 0);
-      await checkRoom(1.18, 1.18);
+      await checkRoom(2.1144, 1.20);
     }
     // Leave the controller outside the instant-grab range. One sustained
     // squeeze must complete the pull without a second press.
@@ -109,6 +123,24 @@ try {
       const { game } = window.__rift;
       return game.heldHand === hand && game.state === 'playing';
     }, hand);
+    if (mode === 'vr') {
+      await page.waitForFunction(() => !window.__rift.game.snap);
+      const before = await page.evaluate(() => {
+        const pos = window.__rift.game.ship.pos.toArray();
+        // Both headset and controller return to the original tracking origin.
+        window.quest.recenter();
+        window.quest.position.y -= 0.9144;
+        window.quest.controllers.right.position.y -= 0.9144;
+        return pos;
+      });
+      await page.waitForFunction(() => Math.abs(window.__rift.game.headWorld.y - 1.20) < 0.001);
+      assert.ok(await page.evaluate(pos => {
+        const { game, room, THREE } = window.__rift;
+        return game.state === 'playing' && game.heldHand === 'right' &&
+          game.ship.pos.distanceTo(new THREE.Vector3(...pos)) < 0.001 &&
+          Math.abs(room.virtualRoom.position.y) < 0.001;
+      }, before), 'system reset preserves the grip and the calibrated floor during flight');
+    }
     await press('trigger', 1);
     await page.waitForFunction(() => window.__rift.game.shots.live.length > 0);
     await press('trigger', 0);
