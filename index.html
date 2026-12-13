@@ -109,12 +109,20 @@
     </dialog>
     <dialog id="practice" aria-labelledby="practice-title">
       <h2 id="practice-title">Practice</h2>
-      <p>Try the deflector or jump to a wave or boss. Practice keeps your records intact.</p>
+      <p>Practice keeps your records intact.</p>
       <label id="practice-display">Display<select id="display"></select></label>
       <button id="deflect-drill"><svg><use href="#aim"/></svg>Deflect drill <span>3 volleys</span></button>
-      <label><span>Auto-bomb <small>Spend a bomb to save your ship from a hit.</small></span><input id="bomb-assist" type="checkbox"></label>
-      <label>Stage<select id="practice-stage"></select></label>
-      <p class="note" id="brief"></p>
+      <label><span>Auto-bomb <small>Spend a bomb to survive a hit.</small></span><input id="bomb-assist" type="checkbox"></label>
+      <div id="route">
+        <button id="previous-world" aria-label="Previous stage"><svg><use href="#chevron"/></svg></button>
+        <select id="practice-stage" aria-label="Stage"></select>
+        <button id="next-world" aria-label="Next stage"><svg><use href="#chevron"/></svg></button>
+      </div>
+      <div id="world" aria-live="polite">
+        <div id="backdrop"></div>
+        <strong id="objective"></strong>
+        <p id="brief"></p>
+      </div>
       <div id="drills"></div>
       <label id="phase-label">Boss entry<select id="phase"></select></label>
     </dialog>

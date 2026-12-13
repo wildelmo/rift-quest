@@ -1,6 +1,6 @@
 # RIFT
 
-Fly a palm-sized fighter through two stages, seven waves and two boss fights.
+Fly a palm-sized fighter through 12 stages, 37 waves and 10 boss fights.
 Dodge, skim or reflect incoming shots. At five stops, choose one of two ship upgrades.
 On Meta Quest 3, hold the ship in either hand and fight in your own room. The VR, mouse
 and touch modes take you to an orbital observatory above a planet.
@@ -71,15 +71,15 @@ The pause menu shows your current build.
 
 ### Progress and practice
 
-After you defeat the Gyre, choose **Next Stage** to enter Solar Wake. You keep
+After a clear, choose **Next Stage** to continue the campaign. You keep
 your score, upgrades, power level, drones and shield. You'll start with at least
 two ships and one bomb. **Restart Stage** restores the loadout you had at the
 start of that stage. **Continue** returns you to the wave or boss phase you
 reached with your upgrades, a fresh stock of ships and a score of zero.
 
-The trophy opens the **Flight log**. High score, best chain, grazes and nine
+The trophy opens the **Flight log**. High score, best chain, grazes and 12
 medals are stored in this browser. A stage clear or game over counts as one
-flight. Beat both stages without a continue to earn **Solar ace**.
+flight. Beat the first two stages without a continue to earn **Solar ace**.
 
 After leaving a game, expand **Last flight** in the Flight log to check frame
 timing by encounter. The report includes practice and excludes pauses, bots
@@ -87,8 +87,10 @@ and fixed-step runs. It only shows sections with at least a second of play.
 The browser measures the interval between callbacks. A headset compositor
 may display frames at a different rate. Reloading clears the timing report.
 
-**Practice** lets you enter any wave or boss phase in either stage. Lattice,
-Heart and all Solar Wake practice starts include a level-three ship with two drones. The optional
+**Practice** lets you enter any wave or boss phase. Use the arrows to preview
+a world or pick one by name. Lattice, Heart and later stages start with a
+level-three ship and two drones. Direct starts on stages 3–12 include Pulse
+Lance, Capacitor, Overdrive, Nova and Phase Rounds. The optional
 **Auto-bomb** assist spends one available bomb when a hit would cost you a
 ship. Shields absorb hits first. Regular flights always use manual bombs.
 Practice, bot and invulnerable runs do not change the flight records.
@@ -146,6 +148,26 @@ synchronized stems per track and swaps banks at the stage transition. Wave chang
 equal-power panning, finite echo taps and a shared output limiter. A separate worker
 renders 23 variations across 11 combat cues and reuses the buffers during play.
 
+## Beyond Solar Wake
+
+The [campaign plan](production/design/frontier.md) covers the new worlds.
+The following links launch practice in the published build. For the planetary
+panoramas use VR or screen mode. Mixed reality keeps your room visible and
+changes the light on the portals, wall panels and flight deck.
+
+| Stage | Objective | Music BPM, flight / boss |
+| --- | --- | --- |
+| [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Slip through descending gates and shatter Prism | 128 / 152 |
+| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Dodge Anvil’s pistons and delayed shockwaves | 142 / 156 |
+| [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Survive the 32, 38 and 44 second extraction passages | 154 |
+| [06 · Verdant Veil](https://wildelmo.github.io/rift-quest/?stage=6) | Silence five spirals by breaking Orchid’s petals | 116 / 138 |
+| [07 · Thunderhead](https://wildelmo.github.io/rift-quest/?stage=7) | Bait Fulcrum’s lightning marks one chime at a time | 168 / 178 |
+| [08 · Mirror Sea](https://wildelmo.github.io/rift-quest/?stage=8) | Follow Gemini’s shared light until the twins split | 132 / 162 |
+| [09 · Ghost Signal](https://wildelmo.github.io/rift-quest/?stage=9) | Destroy all relays in any order to shut down their attacks | 108 |
+| [10 · Red Meridian](https://wildelmo.github.io/rift-quest/?stage=10) | Break the blockade, then pursue Scorpion’s stinger | 158 / 174 |
+| [11 · Eventide](https://wildelmo.github.io/rift-quest/?stage=11) | Reverse course with Orrery’s spirals at the low chime | 124 / 149 |
+| [12 · Last Light](https://wildelmo.github.io/rift-quest/?stage=12) | Break Zenith’s spires and seals, then strike the beating heart | 148 / 170 |
+
 ## Develop
 
 Use Node 22.12+ or a recent Node 24. Run from the checkout.
@@ -154,6 +176,7 @@ Use Node 22.12+ or a recent Node 24. Run from the checkout.
 npm ci
 npm run dev          # http://localhost:5173
 npm test             # unit tests
+npm run campaign     # autoplay all 12 stages in Chromium with invulnerability
 npm run build        # static site in dist/
 export CHROMIUM_PATH=/usr/bin/chromium  # adapt to your Chrome or Chromium
 npm run e2e          # build, launcher, menu, Quest emulation, effects, campaign, audio
@@ -175,11 +198,21 @@ Use `node tests/e2e/combat.mjs /path/to/old/dist dist` to compare the opening
 fight over 108 simulation ticks. It checks hit locations, score, combat state and
 renderer resource use across three returns to the title screen.
 
-Set `RIFT_SOLAR=1` for the Eclipse Tide and Helix benchmarks in the new build.
+Set `RIFT_SOLAR=1` for the Eclipse Tide and Helix benchmarks. Use
+`RIFT_STAGE=12 npm run stereo` for the final stage and Zenith. Run
+`node tests/e2e/frontier.mjs 3 1` to check Glass Tide alone. The two numbers
+are the first stage and the number of stages to play. With no arguments the
+runner flies stages 3–12. Set `RIFT_DAMAGE=1` to enable hits and automatically
+continue from each checkpoint. Add `CAPTURE=/path/to/existing/folder` to
+save a frame from each new boss or field mission.
+
+The ten new sky maps are bundled. Rebuild them offline with
+`node tools/planets.mjs` and FFmpeg, or pass a world key such as `glass` to
+render one. The renderer loads the current world's WebP texture on demand.
 
 For extended checks, use `SOAK_MINUTES=240 SOAK_STEPS=3 npm run soak`.
 The default pilot is invulnerable and repeats Stage 1. Add
-`SOAK_CAMPAIGN=1 SOAK_PRACTICE=1` to cycle both stages, alternate cards, deflect
+`SOAK_CAMPAIGN=1 SOAK_PRACTICE=1` to cycle the first two stages, alternate cards, deflect
 shots and test continues with damage and practice auto-bombs.
 
 The balance pilot takes damage and never continues. Use `npm run balance -- 10`
@@ -202,7 +235,7 @@ Pushing to `main` builds, tests and deploys to GitHub Pages (`.github/workflows/
 ### Debug URL parameters
 
 - `?boss` starts at the Gyre.
-- `?stage=2` starts Solar Wake. Add `&boss` for the Helix.
+- `?stage=2` through `?stage=12` start later stages. Append `&boss` to enter a boss encounter where available.
 - `?wave=3` starts at a given wave.
 - `?god` makes you invulnerable.
 - `?bot` turns on the autopilot.
@@ -223,6 +256,8 @@ src/
     game.js          state machine, collisions, scoring, feedback (haptics, hit-stop, flashes)
     stage.js         four opening waves and campaign pacing
     solar.js         Solar Wake waves and Solarch encounter
+    campaign.js      stage order, HUD, music routing and Practice entries
+    frontier/        stages 3–12, flight patterns and multipart sentinels
     boss.js          THE GYRE
     helix.js         THE HELIX
     deflector.js     off-hand pulse and returned shots

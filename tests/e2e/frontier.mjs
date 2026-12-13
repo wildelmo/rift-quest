@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { CAMPAIGN } from '../../src/game/campaign.js';
 import { launch, openGame, serve } from './harness.mjs';
 
+const damage = process.env.RIFT_DAMAGE === '1';
 const start = Number(process.argv[2] || 3);
 const count = Number(process.argv[3] || CAMPAIGN.length - start + 1);
 const server = await serve();
 const browser = await launch();
 try {
   const { page, errors } = await openGame(browser, server.url,
-    'capture&bot&god&seed=527&mute&substeps=960&stage=' + start, { width: 960, height: 540 });
+    'capture&bot&seed=527&mute&substeps=960&stage=' + start + (damage ? '' : '&god'), { width: 960, height: 540 });
   page.setDefaultTimeout(90000);
   await page.evaluate(capture => {
     const { game } = window.__rift;
@@ -20,7 +21,14 @@ try {
       if (window.freeze) return;
       tick(dt, input);
       const b = game.boss, w = game.world;
-      const row = window.trace[game.stageIndex] ??= { phases: [], max: 0, start: game.time };
+      const row = window.trace[game.stageIndex] ??= { phases: [], max: 0, retries: 0, losses: 0, start: game.time };
+      if (game.state === 'gameover' && game.restReady && !game.options.god) {
+        row.retries++;
+        row.losses += game.stats.deaths;
+        const wave = game.continueFrom, phase = game.bossStartPhase;
+        game._menuSpec()[1].find(item => item.label.startsWith('CONTINUE')).action('right');
+        if (game.score || game.waveIndex !== wave || game.bossStartPhase !== phase) throw Error('Lost checkpoint');
+      }
       const label = w.phases.some(p => p.name.toLowerCase() === b?.phase) ? b.phase : game.waveLabel;
       if (!row.phases.includes(label)) row.phases.push(label);
       row.max = Math.max(row.max, game.bullets.count);
@@ -52,11 +60,11 @@ try {
     }
     const row = await page.evaluate(() => {
       const { game, renderer } = window.__rift;
-      return { ...window.trace[game.stageIndex], index: game.stageIndex, score: game.score, mods: game.mods,
+      return { ...window.trace[game.stageIndex], index: game.stageIndex, deaths: game.stats.deaths, score: game.score, mods: game.mods,
         time: Math.round(game.time - window.trace[game.stageIndex].start), lost: renderer.getContext().isContextLost(),
         records: game.log.flights, next: game.menu.items.some(item => item.label.startsWith('NEXT STAGE')) };
     });
-    console.log(w.name, row.phases.join(' / '), row.time + 's', 'peak', row.max, row.score);
+    console.log(w.name, row.phases.join(' / '), row.time + 's', 'peak', row.max, row.score, 'losses', row.losses + row.deaths, 'continues', row.retries);
     assert.deepEqual(errors.slice(0, 2), []);
     assert.equal(row.index, i);
     assert.equal(row.next, i + 1 < CAMPAIGN.length);

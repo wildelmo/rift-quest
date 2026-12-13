@@ -4,6 +4,44 @@ The build targets Meta Quest Browser with Touch controllers. It also supports
 mouse and touch in a regular WebGL 2 browser. This review covers the browser
 build and emulated XR. The headset and human checks below are still open.
 
+## Beyond Solar Wake
+
+The flight test cleared all 12 stages in one browser, including all 37 waves,
+all 10 bosses and a fresh launch after Zenith. The fixed-step autopilot used
+invulnerability and normal outgoing damage. It retained five distinct upgrades
+after the Helix, carried score between stages and left the flight log untouched.
+The test records every phase rather than sampling the scene at the end of each
+rendered frame. Run `npm run campaign` to replay it.
+
+A second run used `RIFT_DAMAGE=1 node tests/e2e/frontier.mjs` with Normal
+difficulty, seed 527 and automatic continues. It cleared all ten new stages.
+The pilot used one continue in Drift Belt, two in Thunderhead and six in Last
+Light. Each continue restored the wave or boss phase with the score reset.
+This is one bot run. The pilot does not use a human deflection strategy.
+Check those three stages with a player before adjusting the difficulty curve.
+
+The launch tests cover mouse and touch. Practice navigation visited all 12
+entries and launched the third phase of Zenith. The music worker loaded only
+the Last Light bank and the player selected its boss track. The unit suite
+checks the ten new score banks for headroom, loop continuity and a 32 MiB
+per-bank limit. The relay test leaves the network untouched for a minute
+before destroying the beam relay first and checking that its attacks stop.
+
+The Quest 3 emulator exercised left-hand mixed reality and right-hand VR
+in Last Light. The following are mean renderer counts over 48 stereo frames
+per scene with `RIFT_STAGE=12 npm run stereo`. Each count includes both eyes.
+
+| Scene | Mixed reality draws | Triangles | VR draws | Triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Signal Return | 48 | 6,247 | 52 | 11,484 |
+| Zenith, Spires | 82 | 16,574 | 86 | 21,786 |
+
+For headset testing, play the first passage of Drift Belt, the reversal in
+Eventide and all three phases of Zenith. Check that the violet and amber
+streams remain distinct against the planet and a real wall. Verify that the
+locked lines match their warning positions, taking breaks as needed. Repeat
+the finale after a longer warm session and compare the Flight log timings.
+
 ## What the studio review changed
 
 We adapted game design, prototyping, level and combat design, art direction,

@@ -139,6 +139,13 @@ test('deflection and campaign medals survive a new flight and respect continues'
   assert.deepEqual(recordFlight(log, game), []);
   assert.equal(log.mirror, 3);
   assert.equal(log.solar, 3);
+  game.stageIndex = 4;
+  assert.deepEqual(recordFlight(log, game), ['Clear passage']);
+  game.stageIndex = 8;
+  assert.deepEqual(recordFlight(log, game), ['Radio silence']);
+  game.stageIndex = 11;
+  assert.deepEqual(recordFlight(log, game), ['Homecoming']);
+  assert.deepEqual(recordFlight(log, game), []);
 });
 
 test('a short B or R tap between frames is delivered exactly once and reset drops pending taps', () => {

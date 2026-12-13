@@ -8,7 +8,11 @@ import { launch } from './harness.mjs';
 
 const iwer = await readFile(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8');
 const solar = process.env.RIFT_SOLAR === '1';
-const scenes = solar ? [
+const finale = process.env.RIFT_STAGE === '12';
+const scenes = finale ? [
+  { name: 'Signal Return', wave: 0, steps: 480, phase: 'dormant' },
+  { name: 'Zenith', wave: 3, steps: 900, phase: 'spires' },
+] : solar ? [
   { name: 'Eclipse Tide', wave: 1, steps: 960, phase: 'dormant' },
   { name: 'The Helix', wave: 3, steps: 900, phase: 'orbit' },
 ] : [
@@ -95,7 +99,7 @@ try {
         page.on('pageerror', e => errors.push(e.message));
         page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
         await page.addInitScript({ content: iwer + '\n(' + init.toString() + ')();' });
-        await page.goto(server.resolvedUrls.local[0] + '?god&mute&seed=412' + (solar ? '&stage=2' : ''));
+        await page.goto(server.resolvedUrls.local[0] + '?god&mute&seed=412' + (finale ? '&stage=12' : solar ? '&stage=2' : ''));
         await page.click('#btn-' + mode);
         await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting &&
           window.__rift.renderer.xr.getSession()?.inputSources.length === 2);

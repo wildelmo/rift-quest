@@ -1,6 +1,6 @@
 // A continue resets the score. Record each life stock once, on defeat or victory.
 const KEY = 'rift.log';
-const empty = { flights: 0, clears: 0, wave: 0, chain: 0, grazes: 0, clean: 0, oneCredit: 0, solar: 0, mirror: 0, perfect: 0 };
+const empty = { flights: 0, clears: 0, wave: 0, chain: 0, grazes: 0, clean: 0, oneCredit: 0, solar: 0, mirror: 0, perfect: 0, furthest: 0 };
 
 export const MEDALS = [
   ['First contact', 'Reach the second wave', (r) => r.wave >= 2],
@@ -10,7 +10,10 @@ export const MEDALS = [
   ['Gyre breaker', 'Defeat the Gyre', (r) => r.clears > 0],
   ['Mirror', 'Return three shots with one deflection', r => r.mirror >= 3],
   ['Daybreak', 'Defeat the Helix', r => r.solar > 0],
-  ['Solar ace', 'Beat both stages without continuing', r => r.perfect > 0],
+  ['Solar ace', 'Beat the Gyre and Helix without continuing', r => r.perfect > 0],
+  ['Clear passage', 'Escape the Drift Belt', r => r.furthest >= 5],
+  ['Radio silence', 'Shut down Ghost Signal', r => r.furthest >= 9],
+  ['Homecoming', 'Defeat Zenith at Last Light', r => r.furthest >= 12],
   ['One credit', 'Clear a stage without continuing', (r) => r.oneCredit > 0],
 ];
 
@@ -29,7 +32,10 @@ export function recordFlight(log, game) {
   const locked = MEDALS.filter(([, , test]) => !test(log));
   const clear = game.state === 'victory';
   log.flights++;
-  if (clear) log.clears++;
+  if (clear) {
+    log.clears++;
+    log.furthest = Math.max(log.furthest, game.stageIndex + 1);
+  }
   if (clear && game.stageIndex === 1) {
     log.solar++;
     if (game.carry && !game.continues) log.perfect++;

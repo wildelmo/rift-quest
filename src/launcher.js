@@ -120,8 +120,21 @@ export function setupLauncher(game, start, settings, startWave, debugStart, timi
   practiceStage.replaceChildren(...CAMPAIGN.map((w, i) =>
     new Option(String(i + 1).padStart(2, '0') + ' · ' + w.name, i)));
   practiceStage.value = String(defaultStage);
+  function stepWorld(direction) {
+    practiceStage.selectedIndex = (practiceStage.selectedIndex + direction + CAMPAIGN.length) % CAMPAIGN.length;
+    practiceStage.onchange();
+  }
+  byId('previous-world').onclick = () => stepWorld(-1);
+  byId('next-world').onclick = () => stepWorld(1);
   practiceStage.onchange = () => {
-    const { waves, boss: title, phases, brief } = CAMPAIGN[practiceStage.value];
+    const { waves, boss: title, phases, brief, song, tint, timed } = CAMPAIGN[practiceStage.value];
+    const image = tint ? 'worlds/' + song : song === 'stage' ? 'rift' : 'kestrel';
+    const art = byId('backdrop').style;
+    art.backgroundImage = 'url("' + import.meta.env.BASE_URL + image + '.webp")';
+    art.backgroundSize = tint ? '1320px auto' : 'cover';
+    art.backgroundPosition = tint ? 'center' : '68% 40%';
+    byId('world').style.setProperty('--signal', tint ? '#' + tint[0].toString(16).padStart(6, '0') : 'var(--ice)');
+    byId('objective').textContent = title ? 'Boss  /  ' + title : timed ? 'Timed extraction' : 'Relay hunt';
     byId('brief').textContent = brief;
     phase.replaceChildren(...phases.map((p, i) => new Option(p.name, i)));
     drills.replaceChildren();

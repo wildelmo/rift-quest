@@ -147,6 +147,10 @@ select, .switch button, #drills button { padding: .65em; background: #030c21; bo
 .switch { gap: 6px; margin-top: 1.5em; }
 .switch button { flex: 1; justify-content: center; }
 .switch button[aria-pressed=true] { color: #02132a; background: var(--ice); font-weight: bold; }
+#practice { padding-block: 24px; }
+#practice h2 { margin-bottom: .55em; }
+#practice > p { margin: 0 0 .85em; font-size: .91em; }
+#practice label { padding-block: .5em; }
 #practice small { display: block; color: #b1c7df; margin-top: .25em; }
 #deflect-drill {
   width: 100%; padding: .8em; gap: .7em; color: var(--ice); font-weight: bold;
@@ -154,8 +158,31 @@ select, .switch button, #drills button { padding: .65em; background: #030c21; bo
 }
 #deflect-drill span { margin-left: auto; color: #d7eaff; font-size: .88em; }
 #deflect-drill:hover { background: #123952; }
+#route { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; gap: 6px; margin: 1em 0 .6em; }
+#route button { border: 1px solid var(--edge); border-radius: 4px; justify-content: center; color: var(--ice); background: #0a2236; }
+#route button:hover { background: #163b5b; }
+#previous-world svg { transform: rotate(180deg); }
+#practice-stage { min-width: 0; font-weight: 700; text-align: center; }
+#world {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 5px;
+  background: #030c21; padding: .85em 1em; border-left: 3px solid var(--signal);
+}
+#backdrop {
+  position: absolute; z-index: -1; inset: 0; width: 60%; left: auto;
+  mask-image: linear-gradient(to right, transparent, #0005 40%, #000 62%); background-repeat: no-repeat;
+}
+#objective { font: 700 .83em 'Space Grotesk',sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--signal); }
+#brief { margin: .36em 0 0; max-width: 68%; text-shadow: 0 1px 4px #000; font-size: .87em; line-height: 1.34; }
 #drills { display: grid; gap: 8px; margin-top: .75em; }
-#drills button { gap: 1.2em; font-weight: bold; }
+#drills button { gap: 1em; font-weight: bold; min-height: 44px; }
+@media (max-width: 530px), (max-height: 780px) {
+  #practice { padding-block: 20px; font-size: 15px; }
+  #drills { gap: 6px; }
+  #drills button { padding: .48em .62em; }
+  #world { padding: .7em .85em; }
+  #route { margin-top: .72em; }
+  #phase-label { padding-block: .22em; }
+}
 #drills span { font: 700 .9em monospace; color: var(--ice); }
 #drills svg { margin-left: auto; }
 #medals div { display: flex; align-items: center; gap: 12px; margin: .8em 0; }
