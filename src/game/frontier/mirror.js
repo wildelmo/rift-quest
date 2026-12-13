@@ -59,7 +59,7 @@ function twin(p, i, t) {
 }
 
 export const mirror = {
-  name: 'Mirror Sea', song: 'mirror', boss: 'GEMINI', shells: 2, tint: [0x78e3fe, 0x928bff],
+  name: 'Mirror Sea', song: 'mirror', boss: 'GEMINI', layers: ['hull', 'hull'], tint: [0x78e3fe, 0x928bff],
   brief: 'Read the echo of your last position. Follow a shared light between two hulls until Gemini divides.',
   waves: [['REFLECTION', reflection], ['CONVERGENCE', tides], ['FALSE CROSSING', crossing]],
   build(b) {

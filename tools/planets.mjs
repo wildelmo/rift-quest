@@ -29,6 +29,10 @@ const worlds = {
   ghost: { seed: 93, light: [173, 197, 216], dust: [60, 95, 118], bodies: [
     [-138, 18, 182, 'city', -0.61], [178, -18, 69, 'rock', 0.8],
   ] },
+  red: { seed: 52, light: [255, 116, 76], dust: [132, 71, 106], bodies: [
+    [172, 54, 192, 'sand', 0.18], [-101, -62, 41, 'rock', 0.25, 0, [193, 216, 250]],
+    [-207, -109, 19, 'rock', 0.9, 0, [180, 211, 255]],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -120,6 +124,12 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         const coast = sat(1 - 12 * abs(b + 0.23 * a - 0.68));
         heat = (sat(1 - road * 5) + coast) * sat(window * 2.5 - 0.75);
         shade = a * 0.55;
+      }
+      if (kind === 'sand') {
+        const ridge = sat(1 - 34 * abs(clouds(u * 7 + 3 * b, v * 7) - 0.41));
+        const dune = clouds(u * 3 + z * 0.84, v * 67 + a * 9);
+        shade = 0.59 + 0.25 * dune - 0.23 * ridge + a * 0.22;
+        white = sat((abs(v) + 0.11 * b - 0.85) * 16) + 0.09 * a;
       }
       if (kind === 'rock') {
         shade *= 0.68;

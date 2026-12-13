@@ -46,13 +46,18 @@ class Foundry extends ModelBuilder {
 const designs = new WeakMap();
 function model(world) {
   if (designs.has(world)) return designs.get(world);
-  const body = new Foundry(world.tint);
-  world.build(body);
+  const layers = world.layers || ['hull'];
+  const hull = {};
+  for (const name of new Set(layers)) {
+    const body = new Foundry(world.tint);
+    world.build(body, name);
+    hull[name] = body.finish();
+  }
   const node = new Foundry(world.tint);
   node.socket(0.081, world.teeth);
   node.ring(0.047, 0.009, 0.051, 0xffb52c, true);
   node.add(new THREE.IcosahedronGeometry(0.042, 1), 0xfffbda, { glow: true, pos: [0, 0, 0.05] });
-  const art = { hull: body.finish(), target: node.finish() };
+  const art = { hull, target: node.finish() };
   designs.set(world, art);
   return art;
 }
@@ -110,7 +115,7 @@ export class Sentinel {
     this.world = game.world;
     this.art = model(this.world);
     this.root = new THREE.Group();
-    this.shells = Array.from({ length: this.world.shells || 1 }, () => this.art.hull());
+    this.shells = (this.world.layers || ['hull']).map(name => this.art.hull[name]());
     this.root.add(...this.shells);
     this.root.visible = false;
     game.arena.add(this.root);
