@@ -5,7 +5,7 @@ The route follows the wake of the Helix through a broken planetary defence netwo
 | Stage and sky | Flight lessons and finish | Music direction |
 | --- | --- | --- |
 | 03 · Glass Tide | An ice giant with fine rings. Cut lanes by destroying weavers, stop the hatchery, then fight both together. Shatter the three spines of **Prism** and interrupt its charging jaws. | Frozen piano, high bell answers, broken kick at 128 BPM |
-| 04 · Ember Forge | A volcanic planet with glowing fractures. Bait a hammer strike, cross the foundry, flank the furnaces. **Anvil** brings twin presses down, then pounds the deck with delayed aftershocks. | Stomping low brass and offbeat metal at 142 BPM |
+| 04 · Ember Forge | A volcanic planet with glowing fractures. Line up the kilns with a forge strike and dodge on green. Overload both moving presses on **Anvil** and expose its furnace. | Stomping low brass and offbeat metal at 142 BPM |
 | 05 · Drift Belt | A shattered moon with a debris arc. Three timed passages, from open gates to an alternating tunnel. **Survive to extraction** with a visible countdown. | Rolling bass, skittering cymbals and a long rising lead at 154 BPM |
 | 06 · Verdant Veil | A green ocean world under an aurora. Read buds before they flower and weave through spiralling pollen. **Orchid** sheds petals, then blooms from the centre out. | Syncopated plucks and overlapping bell lines at 116 BPM |
 | 07 · Thunderhead | A turbulent violet gas giant. Break formation, bait successive lightning marks, run the storm front. **Fulcrum** balances its outer conductors on a rocking spar, then rolls into a charged pinwheel. | Displaced snare, octave bass leaps and electric keys at 168 BPM |

@@ -162,3 +162,36 @@ test('Prism · damaging the charging jaw interrupts its aimed burst', () => {
     assert.equal(volley, interrupt ? 0 : 5);
   }
 });
+
+test('Ember Forge · a strike locks its row at the warning, never follows a dodge', () => {
+  for (const aligned of [true, false]) {
+    const g = rig(frontier[1]);
+    g.ship.pos.y = aligned ? 0.02 : 0.32;
+    g.scheduler.start(g.world.waves[0].script(g));
+    for (let i = 0; i < 168; i++) g.tick();
+    assert.equal(g.enemies.length, 3);
+    const beam = g.lasers.items[0];
+    assert.equal(beam.origin.y, g.ship.pos.y);
+    g.ship.pos.y = aligned ? 0.32 : 0.02;
+    for (let i = 0; i < 93; i++) g.tick();
+    assert.equal(beam.state, 'fire');
+    assert.notEqual(beam.origin.y, g.ship.pos.y);
+    assert.ok(g.enemies.every(e => e.alive !== aligned));
+  }
+});
+
+test('Anvil · a moving press takes a marked strike and disappears when broken', () => {
+  const g = rig(frontier[1]);
+  const boss = g.boss = g.world.createBoss(g);
+  boss.begin();
+  for (let i = 0; i < 250; i++) g.tick();
+  const [left, right] = boss.parts;
+  g.ship.pos.copy(left.pos);
+  for (let i = 0; i < 98; i++) g.tick();
+  assert.ok(left.hp < left.maxHp);
+  assert.equal(right.hp, right.maxHp);
+  left.damage(left.hp);
+  g.tick();
+  assert.ok(!boss.shells[1].visible && boss.shells[2].visible);
+  assert.equal(boss.phase, 'press');
+});
