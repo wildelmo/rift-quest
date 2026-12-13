@@ -61,6 +61,13 @@ export const THEMES = {
     call: [4, 4, 3, 2, 0, 1, 4], reply: [5, 4, 7, 4, 1],
     boss: { bpm: 174, chords: [4, 4, 5, 0, 1, 0, 5, 4], motif: [4, 11, 10, 7, 8, 4], beat: [0, 1, 4, 7, 10, 12] },
   },
+  eventide: {
+    bpm: 124, tonic: 36, mode: [0, 1, 3, 5, 7, 8, 11], voice: 'keys', half: true,
+    chords: [0, 0, 0, 1, 5, 3, 4, 6, 0, 1, 0, 4],
+    beat: [0, 5, 10, 14], bass: [0, 4, 5, 8, 12, 13], rhythm: [0, 2.667, 5.333, 8, 12],
+    call: [0, 7, 6, 4, 2], reply: [8, 7, 6, 5, 4],
+    boss: { bpm: 149, chords: [0, 1, 4, 0, 3, 5, 6, 4], motif: [11, 8, 7, 6, 4], beat: [0, 3, 6, 8, 12] },
+  },
 };
 
 export function suite(key) {

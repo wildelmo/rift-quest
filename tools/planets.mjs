@@ -33,6 +33,9 @@ const worlds = {
     [172, 54, 192, 'sand', 0.18], [-101, -62, 41, 'rock', 0.25, 0, [193, 216, 250]],
     [-207, -109, 19, 'rock', 0.9, 0, [180, 211, 255]],
   ] },
+  eventide: { seed: 772, light: [255, 176, 95], dust: [144, 79, 102], bodies: [
+    [-137, -6, 167, 'singularity', -0.26], [214, 57, 52, 'rock', 0.78],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -61,6 +64,17 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
   const u = (dx * cos(tilt) + dy * sin(tilt)) / r;
   const v = (dy * cos(tilt) - dx * sin(tilt)) / r;
   const d = sqrt(u * u + v * v);
+  if (kind === 'singularity') {
+    const warp = v + 0.34 * Math.exp(-u * u * 4.8);
+    const arc = Math.hypot(u, warp * 4.5);
+    const grain = clouds(arc * 50, v * 24);
+    const disk = sat((2.17 - arc) * 1.45) * sat((arc - 0.5) * 6) * (0.37 + grain);
+    const glow = 0.46 * exp(-abs(d - 0.49) * 9) + exp(-abs(d - 0.49) * 146);
+    const lens = sat(1 - abs(d - 0.6) * 7) * noise(d * 160, 2 * v) * (1 - sat(v + 0.21));
+    const flare = (glow + disk + 0.79 * lens) * sat(2.28 - d) * sat(1 + u * 0.51);
+    for (let c = 0; c < 3; c++) rgb[c] = d < 0.48 ? 2 : rgb[c] + flare * light[c];
+    return;
+  }
   const side = dx / r;
   if (d < 1.5) {
     const air = 0.19 * exp(-abs(d - 1) * 12) + 0.4 * exp(-abs(d - 1) * r * 0.4);
