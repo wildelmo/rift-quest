@@ -499,7 +499,7 @@ export class Game {
       rows: [
         ['DIFFICULTY', difficulty().label],
         ['TIME', `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`],
-        ['BEST CHAIN', `${this.maxChain} kills  ·  ×${chainMultiplier(this.maxChain)}`],
+        this.world.song === 'drift' ? ['CREW RESCUED', String(this.stats.rescued ?? 0)] : ['BEST CHAIN', `${this.maxChain} kills  ·  ×${chainMultiplier(this.maxChain)}`],
         ['GRAZES', `${this.grazes}`],
         ['SHIPS LEFT', `${this.ship.lives} × 50,000`],
         ['BOMBS LEFT', `${this.ship.bombs} × 10,000`],
@@ -529,7 +529,7 @@ export class Game {
       prompt: 'POINT AT THE MENU AND PULL THE TRIGGER',
       rows: [
         ['REACHED', atBoss ? this.bossName : `WAVE ${this.waveIndex + 1}`],
-        ['BEST CHAIN', `${this.maxChain} kills`],
+        this.world.song === 'drift' ? ['CREW RESCUED', String(this.stats.rescued ?? 0)] : ['BEST CHAIN', `${this.maxChain} kills`],
         ['GRAZES', `${this.grazes}`],
       ],
     });

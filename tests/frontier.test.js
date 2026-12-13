@@ -15,13 +15,13 @@ function rig(world) {
   room.setSolar(false, world.tint);
   const g = {
     room, world, arena: room.arena, scheduler: new Scheduler(), ship: { pos: new Vector3() },
-    lasers: new Lasers(room.arena), bullets: new EnemyBullets(room.arena), enemies: [], pendingSpawns: 0,
+    lasers: new Lasers(room.arena), bullets: new EnemyBullets(room.arena), enemies: [], pickups: [], pendingSpawns: 0,
     fx: { ring() {}, spawn() {}, inward() {}, explode() {}, flash() {}, vent() {}, shedWing() {} }, haptic() {},
     onBossReady() {}, onBossPhase() {}, onBossPartDestroyed() {}, onBossDying() {}, onBossExploded() {},
     onEnemyDamaged() {}, onEnemyKilled() {}, _hintOnce() {}, worldPos: p => p, sfx: { play() {}, loop() {} },
     openRifts(names) { for (const key of names) room.rifts[key].setOpen(1); },
     hasHostiles() { return this.pendingSpawns || this.enemies.some(e => e.alive) || this.swarm.active; },
-    headLocal: room.headLocal, dt: 1 / 60, stats: {}, time: 0, hud: { showHint() {} }, addScore() {},
+    headLocal: room.headLocal, dt: 1 / 60, stats: {}, time: 0, hud: { showHint() {}, popup() {} }, addScore() {},
   };
   g.swarm = new Swarm(g);
   g.tick = () => {
@@ -29,6 +29,7 @@ function rig(world) {
     g.scheduler.update(g.dt);
     for (const e of g.enemies) if (e.alive) e.update(g.dt);
     g.swarm.update(g.dt);
+    for (const p of g.pickups) if (p.alive) p.update(g.dt);
     g.boss?.update(g.dt);
     g.bullets.update(g.dt, { x: 0, y: 0, z: 0, active: false }, {});
     g.lasers.update(g.dt, { active: false }, {});
@@ -194,4 +195,33 @@ test('Anvil · a moving press takes a marked strike and disappears when broken',
   g.tick();
   assert.ok(!boss.shells[1].visible && boss.shells[2].visible);
   assert.equal(boss.phase, 'press');
+});
+
+test('Drift Belt · extracting empty or saving all 22 crew takes the same time', () => {
+  const times = [];
+  for (const collect of [true, false]) {
+    const g = rig(frontier[2]);
+    g.ship.active = true;
+    let score = 0;
+    g.addScore = value => { score += value; };
+    for (const [index, wave] of g.world.waves.entries()) {
+      const initial = g.stats.rescued ?? 0;
+      g.ship.shield = false;
+      const task = g.scheduler.start(wave.script(g));
+      for (let i = 0; i < 60 * 56 && !task.done; i++) {
+        const pod = g.pickups.find(p => p.alive);
+        if (collect && pod) g.ship.pos.set(pod.pos.x, pod.pos.y, 0);
+        else g.ship.pos.set(0.4, 0.3, 0);
+        g.tick();
+        if (g.stats.rescued - initial < 3) assert.equal(g.ship.shield, false);
+      }
+      assert.ok(task.done);
+      assert.equal(g.stats.rescued - initial, collect ? [8, 6, 8][index] : 0);
+      assert.equal(g.ship.shield, collect);
+      assert.ok(g.pickups.every(p => !p.alive && !p.group.parent));
+    }
+    times.push(g.time);
+    assert.equal(score, 90000 + (collect ? 22 * 4000 + 6 * 8000 : 0));
+  }
+  assert.equal(times[0], times[1]);
 });

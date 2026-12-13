@@ -33,7 +33,8 @@ try {
       if (!row.phases.includes(label)) row.phases.push(label);
       row.max = Math.max(row.max, game.bullets.count);
       if (capture && !row.seen && (b ? b.activePhase && b.time >= 4 :
-        game.waveIndex === w.waves.length - 1 && game.bullets.count >= 20)) {
+        game.waveIndex === w.waves.length - 1 && game.bullets.count >= 20 &&
+        (w.song !== 'drift' || game.pickups.some(p => p.route && p.pos.z > -0.54)))) {
         row.seen = true;
         window.freeze = true;
       }
