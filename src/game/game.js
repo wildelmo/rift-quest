@@ -996,7 +996,7 @@ export class Game {
 
     // render buffers
     this.fx.render();
-    this.bullets.render(shipState);
+    this.bullets.render(shipState, this.options.xr);
     this.shots.render();
     this.lasers.render();
     this.swarm.render();

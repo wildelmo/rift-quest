@@ -1,10 +1,9 @@
 // Build first. Run all checks or isolate a case with
 // node tests/e2e/campaign.mjs [dist] [desktop|drill|flight|touch|quest]
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { preview } from 'vite';
-import { launch } from './harness.mjs';
+import { installQuest, launch } from './harness.mjs';
 
 async function choose(page, label, touch = false) {
   const { x, y } = await page.evaluate(label => {
@@ -235,11 +234,7 @@ async function touch(page, url) {
 }
 
 async function quest(page, url) {
-  const iwer = await readFile(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8');
-  await page.addInitScript({ content: iwer + `
-    window.quest = new IWER.XRDevice(IWER.metaQuest3);
-    window.quest.installRuntime({ forceInstall: true });
-  ` });
+  await installQuest(page);
   await page.goto(url + '?mute&god');
   await page.click('#btn-ar');
   await page.waitForFunction(() => {

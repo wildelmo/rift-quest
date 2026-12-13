@@ -1,6 +1,7 @@
 // Shared helpers: serve dist/ with vite preview and drive the game in headless Chromium.
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
+import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 
 export async function serve(port = 4789) {
@@ -21,6 +22,17 @@ export async function launch() {
     headless: true,
     args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
   });
+}
+
+// IWER's default mono mode still returns two cameras, with a zero-width
+// right viewport. Every Quest test should exercise two real drawing regions.
+export async function installQuest(page, setup) {
+  const iwer = await readFile(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8');
+  await page.addInitScript({ content: iwer + `
+    window.quest = new IWER.XRDevice(IWER.metaQuest3, { stereoEnabled: true });
+    window.quest.installRuntime({ forceInstall: true });
+    ${setup ? '(' + setup.toString() + ')();' : ''}
+  ` });
 }
 
 export async function openGame(browser, url, query, { width = 800, height = 500 } = {}) {

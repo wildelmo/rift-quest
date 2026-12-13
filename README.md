@@ -186,6 +186,7 @@ npm run build        # static site in dist/
 export CHROMIUM_PATH=/usr/bin/chromium  # adapt to your Chrome or Chromium
 npm run e2e          # build, launcher, menu, Quest emulation, effects, campaign, audio
 npm run profile      # sample two fixed desktop scenes from the built site
+npm run eyes         # check actual left/right pickup and projectile pixels after a build
 npm run stereo       # count draws and triangles for both eyes in emulated MR and VR
 npm run balance      # fly three seeds per difficulty with damage on and no continues
 npm run soak         # play Normal, Hard and Easy in one browser
@@ -193,6 +194,8 @@ npm run soak         # play Normal, Hard and Easy in one browser
 
 The browser tests use Playwright Core with a system Chromium. The Quest test injects
 Meta's IWER into a test page. The shipped game uses the browser's native WebXR runtime.
+The [stereo check](production/qa/rift.md#visibility-in-each-eye) covers a power-up
+crossing behind a wing and includes a deliberate one-eye failure as a control.
 To compare two builds, run `npm run profile -- /path/to/old/dist dist` on an idle
 machine. The same arguments work with `npm run stereo`. The tests check matching
 ship positions, enemies and shots before reporting

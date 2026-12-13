@@ -1,10 +1,8 @@
 // Exercise Three's actual WebXR session plumbing. A physical headset is still
 // needed for passthrough quality, haptics, controller feel and timing.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { launch, serve } from './harness.mjs';
+import { installQuest, launch, serve } from './harness.mjs';
 
-const iwer = await readFile(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8');
 const server = await serve(4797);
 const browser = await launch();
 try {
@@ -13,9 +11,7 @@ try {
   page.setDefaultTimeout(60000);
   page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
-  await page.addInitScript({ content: iwer + `
-    window.quest = new IWER.XRDevice(IWER.metaQuest3);
-    window.quest.installRuntime({forceInstall: true});
+  await installQuest(page, () => {
     window.wallAt = z => new XRRigidTransform({x: 0, y: 1.5, z},
       {x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2});
     window.wall = {
@@ -28,7 +24,7 @@ try {
       trackedMeshes = new Set();
       render() {}
     });
-  ` });
+  });
   await page.goto(server.url + '?mute&stage=' + (process.env.RIFT_STAGE || 1));
   // Test re-entry without a page reload, and both the mixed and virtual room.
   for (const [mode, hand, bomb, menu] of [['ar', 'left', 'x-button', 'y-button'], ['vr', 'right', 'a-button', 'b-button']]) {

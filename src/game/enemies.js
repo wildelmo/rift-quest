@@ -768,6 +768,13 @@ function letterTexture(type, css) {
 }
 
 const labels = {};
+const xrLabels = {};
+// A wing can hide the entire gem in just one eye. Repeat its eight triangles
+// only where opaque geometry is closer, leaving the visible faces unchanged.
+const hiddenGem = new THREE.MeshBasicMaterial({
+  vertexColors: true, toneMapped: false, transparent: true, opacity: 0.48,
+  depthFunc: THREE.GreaterDepth, depthWrite: false,
+});
 
 export class Pickup {
   constructor(game, type, pos) {
@@ -780,7 +787,19 @@ export class Pickup {
     labels[type] ??= new THREE.SpriteMaterial({
       map: letterTexture(type, def.css), depthWrite: false, transparent: true, toneMapped: false,
     });
-    this.label = new THREE.Sprite(labels[type]);
+    let material = labels[type];
+    if (game.options.xr) {
+      const cue = new THREE.Mesh(this.model.userData.glow.geometry, hiddenGem);
+      cue.renderOrder = 4;
+      this.model.add(cue);
+      // Keep the tag readable like a HUD callout, below hazards and the hit marker.
+      xrLabels[type] ??= new THREE.SpriteMaterial({
+        map: material.map, depthTest: false, depthWrite: false, toneMapped: false,
+      });
+      material = xrLabels[type];
+    }
+    this.label = new THREE.Sprite(material);
+    if (game.options.xr) this.label.renderOrder = 5;
     this.label.scale.set(0.064, 0.024, 1);
     this.label.position.y = 0.036;
     this.group.add(this.label);

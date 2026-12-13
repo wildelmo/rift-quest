@@ -1,0 +1,134 @@
+// A draw call can succeed while every fragment fails the depth test in one
+// lens. Compare the actual XR framebuffer with and without each object.
+import assert from 'node:assert/strict';
+import { installQuest, launch, serve } from './harness.mjs';
+
+function probe() {
+  const { game, renderer, camera, room, scene, THREE } = window.__rift;
+  // Run during an active XR callback, before the compositor clears the frame.
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error('No XR frame')), 60000);
+    game.update = () => {
+      game.update = () => {};
+      clearTimeout(timeout);
+      try { resolve(measure()); } catch (error) { reject(error); }
+    };
+  });
+
+  function measure() {
+    const { ship, bullets, shots } = game;
+    const gl = renderer.getContext();
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const eyes = renderer.xr.getCamera().cameras.map(c => c.viewport.toArray());
+    const rows = {};
+    const pixels = new Uint8Array(w * h * 4);
+    const draw = () => {
+      // Isolate the gameplay pass. The observatory is a separate pass whose
+      // depth is cleared before drawing any gameplay geometry.
+      renderer.autoClear = true;
+      renderer.render(scene, camera);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    let baseline;
+    const sample = name => {
+      const frame = draw();
+      const counts = [0, 0];
+      for (let i = 0; i < frame.length; i += 4) {
+        const delta = Math.max(Math.abs(frame[i] - baseline[i]), Math.abs(frame[i + 1] - baseline[i + 1]),
+          Math.abs(frame[i + 2] - baseline[i + 2]));
+        if (delta > 40) counts[(i / 4) % w < w / 2 ? 0 : 1]++;
+      }
+      rows[name] = counts;
+    };
+
+    game.heldHand = 'right';
+    game.startGame();
+    for (const child of room.arena.children) child.visible = false;
+    ship.pos.set(0, 0, 0);
+    ship.quat.identity();
+    ship.update(0, { trigger: false }, { firing: false, headLocal: game.headLocal });
+    ship.group.visible = false;
+    baseline = draw().slice();
+    game.spawnPickup('P', new THREE.Vector3(0, 0, -0.18));
+    const weapon = game.pickups[0];
+    for (const z of [-2.8, -0.5, -0.18, 0.12]) {
+      weapon.pos.set(0, 0.26, z);
+      weapon.model.rotation.y = z * 5;
+      sample('approach ' + z);
+    }
+    // Negative control. Layer 1 belongs to just the left camera in Three XR.
+    weapon.group.traverse(o => o.layers.set(1));
+    sample('left only');
+    weapon.group.traverse(o => o.layers.set(0));
+    weapon.group.visible = false;
+    shots.spawn({ x: 0.21, y: -0.15, z: -0.58, vx: 0, vy: 0, vz: -2 }).age = 0.1;
+    shots.render();
+    sample('outgoing');
+    shots.clear();
+    shots.render();
+
+    ship.group.visible = true;
+    baseline = draw().slice();
+    // Sightline from (0, .27, .4) through a wing. On the original build the
+    // left eye lost the whole weapon capsule at x = .04, including its tag.
+    for (const type of ['P', 'S', 'B', 'O']) {
+      if (type !== 'P') game.spawnPickup(type, new THREE.Vector3());
+      const pickup = game.pickups.at(-1);
+      pickup.group.visible = true;
+      pickup.pos.set(type === 'P' ? 0.04 : -0.04, -0.3915, -0.58);
+      pickup.model.rotation.y = 1.4;
+      sample(type + ' pickup');
+      pickup.label.visible = false;
+      sample(type + ' body');
+      pickup.model.visible = false;
+      pickup.label.visible = true;
+      sample(type + ' tag');
+      pickup.group.visible = false;
+    }
+    const target = { x: 0, y: 0, z: 0, present: true, active: true };
+    bullets._star(0.14, -0.3915, -0.58);
+    bullets.render(target, true);
+    sample('star');
+    bullets.clear();
+    bullets.spawn(0.14, -0.3915, -0.58, 0, 0, 0.5, 'large', { force: true });
+    bullets.render(target, true);
+    sample('incoming');
+    bullets.clear();
+    bullets.render(target, true);
+    sample('cleared');
+    return { w, h, eyes, rows, error: gl.getError() };
+  }
+}
+
+const server = await serve(4801);
+const browser = await launch();
+try {
+  for (const mode of ['ar', 'vr']) {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 600 } });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await installQuest(page);
+    await page.goto(server.url + '?mute&seed=412');
+    await page.click('#btn-' + mode);
+    await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting && window.__rift.game.headWorld.y > 1.55 &&
+      window.__rift.renderer.xr.getCamera().cameras.length === 2);
+    const result = await page.evaluate(probe);
+    await page.close();
+    const { w, h, eyes, rows, error } = result;
+    assert.deepEqual(errors, []);
+    assert.equal(error, 0);
+    assert.deepEqual(eyes, [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]]);
+    assert.deepEqual(rows.cleared, [0, 0]);
+    assert.ok(rows['left only'][0] > 0 && rows['left only'][1] === 0, 'detect a deliberate one-eye failure');
+    for (const [name, [left, right]] of Object.entries(rows)) {
+      if (name === 'left only' || name === 'cleared') continue;
+      assert.ok(Math.min(left, right) >= 3, `${mode} ${name} visible pixels: L ${left} R ${right}`);
+    }
+    console.log('Stereo pixels OK', mode, rows);
+  }
+} finally {
+  await browser.close();
+  server.close();
+}

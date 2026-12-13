@@ -1,12 +1,10 @@
 // Count all Three.js draws for both eyes, including the virtual arena.
 // IWER emulates the XR API, not the headset GPU. Do not report device FPS here.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { preview } from 'vite';
-import { launch } from './harness.mjs';
+import { installQuest, launch } from './harness.mjs';
 
-const iwer = await readFile(new URL('../../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8');
 const solar = process.env.RIFT_SOLAR === '1';
 const finale = process.env.RIFT_STAGE === '12';
 const scenes = finale ? [
@@ -23,8 +21,6 @@ const scenes = finale ? [
 // Don't let an arbitrary number of browser callbacks on the title screen
 // advance the seeded simulation before a session is ready.
 function init() {
-  window.quest = new IWER.XRDevice(IWER.metaQuest3);
-  window.quest.installRuntime({ forceInstall: true });
   let seed = 412;
   Math.random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -36,7 +32,9 @@ function init() {
       Object.defineProperty(window, '__rift', { value });
       const { game } = value;
       window.tick = game.update.bind(game);
-      game.update = () => {};
+      // The session can expose controllers before the first tracked room
+      // placement. Wait for that placement before computing the grip pose.
+      game.update = () => { window.roomReady = true; };
     },
   });
 }
@@ -60,7 +58,8 @@ async function sample({ wave, steps }) {
         // The previous frame has finished all render passes.
         rows.push({
           calls: info.render.calls, triangles: info.render.triangles,
-          eyes: renderer.xr.getCamera().cameras.length, phase: game.boss.phase,
+          eyes: renderer.xr.getCamera().cameras.filter(c => c.viewport.z > 0 && c.viewport.w > 0).length,
+          phase: game.boss.phase,
           enemies: game.enemies.length, bullets: game.bullets.count, shots: game.shots.live.length,
           ship: game.ship.pos.toArray().map(v => Math.round(v * 1000)),
         });
@@ -98,10 +97,10 @@ try {
         page.setDefaultTimeout(60000);
         page.on('pageerror', e => errors.push(e.message));
         page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-        await page.addInitScript({ content: iwer + '\n(' + init.toString() + ')();' });
+        await installQuest(page, init);
         await page.goto(server.resolvedUrls.local[0] + '?god&mute&seed=412' + (finale ? '&stage=12' : solar ? '&stage=2' : ''));
         await page.click('#btn-' + mode);
-        await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting &&
+        await page.waitForFunction(() => window.roomReady && window.__rift.renderer.xr.isPresenting &&
           window.__rift.renderer.xr.getSession()?.inputSources.length === 2);
         const rows = await page.evaluate(sample, scene);
         await page.close();

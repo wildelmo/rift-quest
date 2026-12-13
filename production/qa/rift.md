@@ -28,8 +28,10 @@ per-bank limit. The relay test leaves the network untouched for a minute
 before destroying the beam relay first and checking that its attacks stop.
 
 The Quest 3 emulator exercised left-hand mixed reality and right-hand VR
-in Last Light. The following are mean renderer counts over 48 stereo frames
-per scene with `RIFT_STAGE=12 npm run stereo`. Each count includes both eyes.
+in Last Light. The following are historical renderer counts over 48 frames
+per scene with `RIFT_STAGE=12 npm run stereo`. They include submissions for
+both cameras. See [Visibility in each eye](#visibility-in-each-eye) for the
+viewport limitation of this earlier benchmark.
 
 | Scene | Mixed reality draws | Triangles | VR draws | Triangles |
 | --- | ---: | ---: | ---: | ---: |
@@ -145,7 +147,38 @@ and three simultaneous loops. No loop was left running at victory. The Heart
 load check passed its limit of 60 new audio nodes per game second. This measures
 resource use. Listening and comfort checks still require a headset.
 
-### Stereo rendering
+### Visibility in each eye
+
+Run `npm run build` and `npm run eyes`. The Quest 3 emulator used to return
+two cameras with a zero-width viewport on the right. The older draw counts
+below measure submissions only. The current tests enable stereo explicitly
+and verify two separate viewports. Pixel readback runs only in the test.
+
+In a 600 × 600 viewport per eye, the Kestrel hid a weapon pickup from the
+left eye at arena coordinates (0.04, −0.3915, −0.58) metres. The test counts
+pixels whose colour changes by more than 40 in any RGB channel when the
+object is drawn. With the same pose, build `184916b` produced 0 left and 66
+right. The new build produced 94 left and 113 right in both VR and mixed
+reality. These higher-resolution crops illustrate the same overlap.
+
+![Left and right eye views before and after the pickup cue](stereo-check.png)
+
+The test isolates the gameplay pass and checks each pickup body and tag
+separately, plus a score star, an incoming round and an unobstructed outgoing
+shot. A left-only control must produce zero pixels on the right. A cleared
+scene must match the baseline. On the headset, check that the dim cue stays
+comfortable as the ship passes between your eyes and a pickup and that the
+core marker stays legible. Objects outside one eye's field of view can still
+disappear at the edge.
+
+With both viewports active, 48 matched frames each of Spiral Garden and
+The Gyre in VR and mixed reality added two draw calls per frame across both
+eyes compared with `184916b`. Stars and incoming fire share one extra batch
+per eye when near the ship's sightline. Each live pickup also draws its
+eight-triangle gem once more per eye to tint hidden fragments. Measure
+frame time and comfort on the headset.
+
+### Historical stereo rendering counts
 
 Run `npm run stereo -- /path/to/ed27df6/dist dist`. The comparison uses
 48 frames per scene and mode, with the Quest 3 IWER profile and both eyes.

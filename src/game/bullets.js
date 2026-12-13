@@ -26,6 +26,12 @@ export const bulletSpeed = () => difficulty().bulletSpeed;
 const MAX_BULLETS = 1400;
 const MAX_STARS = 601;
 
+// Broad phase for stereo occlusion. Allow for a 7.5 cm wing, the offset
+// from the midpoint to each eye and the radius of the largest projectile.
+function crossesHull(head, ship, item) {
+  return distSqPointSegment(ship.x, ship.y, ship.z, head.x, head.y, head.z, item.x, item.y, item.z) < 0.13 ** 2;
+}
+
 class Bullet {
   constructor() {
     this.alive = false;
@@ -247,15 +253,27 @@ export class EnemyBullets {
     st.length = sw;
   }
 
-  render(ship) {
+  render(ship, xr = false) {
     const s = this.sprites;
     const head = this.headPos;
+    // Only hidden pixels pass GreaterDepth. Both eyes use the same candidates,
+    // but each wing silhouette comes from that eye's own depth buffer.
+    if (xr && !this.hidden) {
+      this.hidden = new Billboards(MAX_BULLETS + MAX_STARS, { renderOrder: 13 });
+      this.hidden.material.depthFunc = THREE.GreaterDepth;
+      s.mesh.parent.add(this.hidden.mesh);
+    }
+    const cue = xr && ship.present && this.hidden;
+    this.hidden?.begin();
     s.begin();
     const t = this.time;
     // Draw rewards underneath damage sources so a pickup cannot hide a hazard.
     for (const st of this.stars) {
       const tw = 0.89 + 0.11 * Math.sin(st.age * 15 + st.x * 50);
       s.push(st.x, st.y, st.z, 0.016 * tw, 1, 0.74, 0.16, 1, SHAPE.HEX, 0.1, 0, 0, 0, 0, t * 4 + st.x * 20);
+      if (cue && crossesHull(head, ship, st)) {
+        cue.push(st.x, st.y, st.z, 0.016 * tw, 1, 0.74, 0.16, 0.4, SHAPE.HEX, 0.1, 0, 0, 0, 0, t * 4 + st.x * 20);
+      }
     }
     for (const b of this.live) {
       let size = b.size;
@@ -275,7 +293,11 @@ export class EnemyBullets {
         size *= 1 + k * 0.25;
       }
       s.push(b.x, b.y, b.z, size, r, g, bb, a, SHAPE.ORB, 0, b.vx, b.vy, b.vz, b.stretch, 0);
+      if (cue && crossesHull(head, ship, b)) {
+        cue.push(b.x, b.y, b.z, size, r, g, bb, a * 0.54, SHAPE.ORB);
+      }
     }
+    this.hidden?.end();
     s.end();
   }
 

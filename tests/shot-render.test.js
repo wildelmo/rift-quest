@@ -3,8 +3,33 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { SHAPE } from '../src/engine/billboards.js';
 import { PlayerShots, SHIP } from '../src/game/player.js';
+import { EnemyBullets } from '../src/game/bullets.js';
 
 const bolt = { x: 0, y: 0, z: -0.5, vx: 0, vy: 0, vz: -SHIP.boltSpeed };
+
+test('XR shows dim cues only along the ship sightline and clears them on mode changes', () => {
+  const bullets = new EnemyBullets(new THREE.Group());
+  bullets.headPos.set(0, 0, 0.4);
+  const ship = { x: 0, y: 0, z: 0, present: true, active: true };
+  // In front of the ship, behind it and well off to the side.
+  for (const [x, z] of [[0, 0.22], [0, -0.5], [1, -0.5]]) {
+    bullets.spawn(x, 0, z, 0, 0, 0.3, 'large', { force: true });
+  }
+  bullets.render(ship, true);
+  const cue = bullets.hidden;
+  assert.equal(cue.geometry.instanceCount, 1);
+  assert.equal(cue.geometry.getAttribute('aPos').getZ(0), -0.5);
+  assert.equal(cue.material.depthFunc, THREE.GreaterDepth);
+  assert.equal(cue.material.depthWrite, false);
+  assert.ok(cue.geometry.getAttribute('aColor').getW(0) < 1);
+  assert.ok(cue.mesh.renderOrder < bullets.sprites.mesh.renderOrder);
+  assert.equal(bullets.sprites.geometry.instanceCount, 3);
+  bullets.render(ship, false);
+  assert.equal(cue.mesh.visible, false);
+  bullets.render({ ...ship, present: false }, true);
+  assert.equal(cue.geometry.instanceCount, 0);
+  assert.equal(bullets.count, 3);
+});
 
 test('the final visible streak meets the contact point for one frame', () => {
   const shots = new PlayerShots(new THREE.Group());
