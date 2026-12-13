@@ -162,12 +162,8 @@ function backToMenu() {
   ui.hudHelp.hidden = true;
   ui.touch.hidden = true;
   ui.overlay.querySelector('#actions button:not([hidden])').focus({ preventScroll: true });
+  if (fakeRoom) useFakeRoom();
   room.placeFromHead(nominalHead.position, nominalHead.quaternion);
-  if (fakeRoom) {
-    fakeRoom.group.visible = true;
-    room.setPlanes(fakeRoom.planes);
-    room.layoutRifts();
-  }
   game.hud.retilt();
   game.toTitle();
   renderer.setAnimationLoop(null);
@@ -183,11 +179,10 @@ game.onStageChange = index => {
 game.prepareNextStage = () => {
   if (fakeRoom?.group.visible) fakeRoom.group.prepareSolar();
 };
-function ensureFakeRoom() {
-  if (fakeRoom) return;
-  fakeRoom = buildFakeRoom(roomScene);
-  room.setPlanes(fakeRoom.planes);
-  room.layoutRifts();
+function useFakeRoom() {
+  fakeRoom ??= buildFakeRoom(roomScene);
+  fakeRoom.group.visible = true;
+  room.setPlanes(fakeRoom.planes, fakeRoom.group);
 }
 
 // Keep both sides of the outer ring reachable even on narrow phone displays.
@@ -225,7 +220,6 @@ document.getElementById('touch-pause').onclick = desktopInput.onPause;
 ui.deflect.onclick = desktopInput.onDeflect;
 ui.bomb.onclick = () => game.useBomb();
 let mode = 'menu';
-let xrPlaced = false;
 let budget, lastTime;
 function beginFrames() {
   lastTime = null;
@@ -236,7 +230,8 @@ function beginFrames() {
 async function startDesktop() {
   await wakeAudio();
   configureDisplay(renderer, settings, false);
-  ensureFakeRoom();
+  useFakeRoom();
+  room.placeFromHead(nominalHead.position, nominalHead.quaternion);
   placeDesktopCamera();
   ui.overlay.classList.add('hidden');
   camera.updateMatrixWorld();
@@ -284,26 +279,20 @@ async function startXR(kind) {
   game.screens.showText = true;
   xrInput.reset();
   if (kind === 'vr') {
-    ensureFakeRoom();
-    fakeRoom.group.visible = true;
-    room.setPlanes(fakeRoom.planes);
+    useFakeRoom();
   } else {
     // real room: forget the stand-in walls until plane detection reports the real ones
     if (fakeRoom) fakeRoom.group.visible = false;
     room.setPlanes([]);
-    nextPlanePoll = 0;
   }
   input = xrInput;
   mode = kind;
-  xrPlaced = false;
   ui.overlay.classList.add('hidden');
   game.toTitle();
-  // The system recentre gesture resets the reference space: re-place the arena in front of the player.
+  // Read the new absolute pose on the next tracked frames, never apply the reset delta twice.
   const refSpace = renderer.xr.getReferenceSpace();
-  if (refSpace?.addEventListener) refSpace.addEventListener('reset', () => {
-    xrPlaced = false;
-    nextPlanePoll = 0;
-  });
+  const onReset = () => xrInput.requestPlacement();
+  refSpace.addEventListener('reset', onReset);
   session.addEventListener('visibilitychange', () => {
     lastTime = null;
     if (session.visibilityState !== 'visible') {
@@ -311,7 +300,10 @@ async function startXR(kind) {
       audio.ctx?.suspend().catch(() => {});
     } else if (!document.hidden && mode !== 'menu') audio.ctx?.resume().catch(() => {});
   });
-  session.addEventListener('end', () => backToMenu(), { once: true });
+  session.addEventListener('end', () => {
+    refSpace.removeEventListener('reset', onReset);
+    backToMenu();
+  }, { once: true });
 }
 
 const syncLauncher = setupLauncher(
@@ -324,13 +316,12 @@ setupHangar(renderer, scene, game.ship);
 // ------------------------------------------------------------------ XR planes
 
 let nextPlanePoll = 0;
-function pollPlanes(frame, time) {
-  // Leave the arena fixed during combat. A plane pose can change without
-  // changing lastChangedTime, e.g. after the headset relocalizes the room.
-  if (mode !== 'ar' || (game.state !== 'title' && game.state !== 'paused') || time < nextPlanePoll) return;
+function pollPlanes(frame, time, placing) {
+  // Only a new tracking origin invalidates the frozen combat layout.
+  if (mode !== 'ar') return;
+  if (!placing && ((game.state !== 'title' && game.state !== 'paused') || time < nextPlanePoll)) return;
   nextPlanePoll = time + 500;
-  const planes = frame.detectedPlanes;
-  if (!planes) return;
+  const planes = frame.detectedPlanes ?? [];
   const ref = renderer.xr.getReferenceSpace();
   const out = [];
   let changed = false;
@@ -352,7 +343,7 @@ function pollPlanes(frame, time) {
   }
   if (!changed && out.length === room.planeSource.length) return;
   room.setPlanes(out);
-  room.layoutRifts();
+  if (!placing) room.layoutRifts(); // placeFromHead lays them out with the new origin
 }
 
 // ------------------------------------------------------------------ loop
@@ -378,12 +369,15 @@ function animate(time, frame) {
   let frameInput;
   if (renderer.xr.isPresenting && frame) {
     frameInput = xrInput.poll(frame);
-    if (!xrPlaced && xrInput.headValid) {
-      room.placeFromHead(xrInput.head.position, xrInput.head.quaternion);
-      game.hud.retilt();
-      xrPlaced = true;
+    if (!frameInput.head || xrInput.placementPending) {
+      lastTime = null;
+      return;
     }
-    pollPlanes(frame, time);
+    pollPlanes(frame, time, frameInput.placeRoom);
+    if (frameInput.placeRoom) {
+      room.placeFromHead(frameInput.head.position, frameInput.head.quaternion);
+      game.hud.retilt();
+    }
   } else if (mode === 'desktop') {
     const help = !options.bot && !options.touch && game.state === 'title';
     if (ui.hudHelp.hidden === help) ui.hudHelp.hidden = !help;

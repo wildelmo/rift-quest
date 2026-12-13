@@ -39,6 +39,11 @@ counts down your protection after a hit.
 | B / Y | Open or close the pause menu. |
 | Thumbstick click (paused / menus) | Recentre the arena in front of you. |
 
+Face the direction you want to play when you enter VR or hold the Meta button
+on the right controller to recentre. The observatory lines up with your position
+and keeps the floor level whether you're seated or standing. In mixed reality,
+the arena recentres and the walls stay aligned with your physical room.
+
 Point the controller beam at a menu button and pull the trigger to select it.
 **Exit Game** ends the headset session and stops all audio. Leaving through the
 Quest system menu or switching tabs also silences the game.

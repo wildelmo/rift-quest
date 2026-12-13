@@ -39,6 +39,13 @@ try {
     await page.click('#hangar [data-craft=' + craft + ']');
     await page.click('#equip');
     await page.waitForSelector('#app canvas');
+    if (mode === 'vr') {
+      // Start beyond the original right wall, looking sideways.
+      await page.evaluate(() => {
+        window.quest.position.set(3.2, 1.72, -1.6);
+        window.quest.quaternion.set(0, Math.SQRT1_2, 0, Math.SQRT1_2);
+      });
+    }
     await page.click('#btn-' + mode);
     await page.waitForFunction(() => {
       const { renderer, game } = window.__rift;
@@ -53,6 +60,46 @@ try {
       await page.waitForFunction(z => window.__rift.room.rifts.front.position.z < z - 0.28, z);
       await page.evaluate(() => window.quest.sem.trackedPlanes.clear());
       await page.waitForFunction(() => !window.__rift.room.rifts.front.onWall);
+    } else {
+      const checkRoom = async (worldHeight, eyeHeight) => {
+        await page.waitForFunction(y => Math.abs(window.__rift.game.headWorld.y - y) < 0.001, worldHeight);
+        const positions = await page.evaluate(() => {
+          const { game, room, renderer, THREE } = window.__rift;
+          const local = p => room.virtualRoom.worldToLocal(p.clone()).toArray()
+            .map(n => Math.abs(n) < 0.0005 ? 0 : +n.toFixed(3));
+          const [left, right] = renderer.xr.getCamera().cameras;
+          const eyes = new THREE.Vector3().setFromMatrixPosition(left.matrixWorld)
+            .lerp(new THREE.Vector3().setFromMatrixPosition(right.matrixWorld), 0.5);
+          const wall = room.raycastWalls(new THREE.Vector3(0, 0, -1), 5);
+          const gaze = new THREE.Vector3(0, 0, -1)
+            .applyQuaternion(new THREE.Quaternion().copy(window.quest.quaternion));
+          return [
+            local(eyes), local(game.headWorld.clone().add(gaze)), local(room.arena.position),
+            local(room.arena.localToWorld(wall.point)),
+            local(room.arena.localToWorld(new THREE.Vector3(0, room.floorY, 0))),
+          ];
+        });
+        const arenaY = +(eyeHeight - 0.27).toFixed(3);
+        assert.deepEqual(positions, [
+          [0, eyeHeight, 0], [0, eyeHeight, -1], [0, arenaY, -0.4], [0, arenaY, -3.8], [0, 0, -0.4],
+        ]);
+      };
+      await checkRoom(1.72, 1.72);
+      // Simulate a bad floor measurement on system recenter, then a
+      // calibrated seated pose. No reload or change to the camera rig.
+      for (const [worldHeight, eyeHeight] of [[3.45, 1.72], [1.18, 1.18]]) {
+        await page.evaluate(y => {
+          window.quest.recenter();
+          window.quest.position.y = y;
+        }, worldHeight);
+        await checkRoom(worldHeight, eyeHeight);
+      }
+      await page.evaluate(() => { window.quest.position.x = 0.18; });
+      await page.waitForFunction(() => window.__rift.game.headLocal.x > 0.17);
+      await press('thumbstick', 1);
+      await page.waitForFunction(() => Math.abs(window.__rift.game.headLocal.x) < 0.001);
+      await press('thumbstick', 0);
+      await checkRoom(1.18, 1.18);
     }
     // Leave the controller outside the instant-grab range. One sustained
     // squeeze must complete the pull without a second press.
@@ -81,6 +128,13 @@ try {
     await press('squeeze', 1);
     await page.waitForFunction(() => window.__rift.game.state === 'playing');
     if (mode === 'ar') {
+      // Refresh real surfaces even if the session resets during combat.
+      await page.evaluate(() => {
+        window.quest.sem.trackedPlanes.add(window.wall);
+        window.quest.recenter();
+      });
+      await page.waitForFunction(() => window.__rift.room.rifts.front.onWall);
+      assert.equal(await page.evaluate(() => window.__rift.game.state), 'playing');
       await page.evaluate(() => window.quest.updateVisibilityState('visible-blurred'));
       await page.waitForFunction(() => window.__rift.game.state === 'paused' && !window.__rift.game.heldHand);
       await page.evaluate(() => window.quest.updateVisibilityState('visible'));
@@ -93,6 +147,9 @@ try {
     await page.waitForFunction(() => window.__rift.game.state === 'paused');
     await page.evaluate(() => window.__rift.renderer.xr.getSession().end());
     await page.waitForFunction(() => window.__rift.overlayVisible && !window.__rift.renderer.xr.isPresenting);
+    if (mode === 'vr') {
+      assert.deepEqual(await page.evaluate(() => window.__rift.room.virtualRoom.position.toArray()), [0, 0, 0]);
+    }
     assert.deepEqual(errors, []);
     console.log('Quest 3 emulation OK', mode, hand);
   }

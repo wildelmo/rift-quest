@@ -30,12 +30,17 @@ export class XRInput {
     this.hands = { left: makeHand(), right: makeHand() };
     this.sources = { left: null, right: null };
     this.head = { position: new THREE.Vector3(0, 1.6, 0), quaternion: new THREE.Quaternion() };
-    this.headValid = false;
+    this.requestPlacement();
   }
 
   reset() {
     this.hands = { left: makeHand(), right: makeHand() };
     this.sources.left = this.sources.right = null;
+    this.requestPlacement();
+  }
+
+  requestPlacement() {
+    this.placementPending = true;
     this.headValid = false;
   }
 
@@ -45,14 +50,21 @@ export class XRInput {
     const out = { head: null, hands: {} };
     if (!session || !frame || !ref) return out;
     const vp = frame.getViewerPose(ref);
-    this.headValid = !!vp;
-    if (vp) {
+    if (vp && !vp.emulatedPosition) {
       const t = vp.transform;
+      // A reset can briefly deliver the old pose, or the new origin can
+      // settle a few frames late. Require two nearby tracked samples.
+      const distanceSq = this.head.position.distanceToSquared(t.position);
+      if (!this.placementPending && distanceSq > 0.65 ** 2) this.requestPlacement();
+      if (this.placementPending && this.headValid && distanceSq < 0.2 ** 2) {
+        out.placeRoom = true;
+        this.placementPending = false;
+      }
       this.head.position.set(t.position.x, t.position.y, t.position.z);
       this.head.quaternion.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
       this.headValid = true;
       out.head = this.head;
-    }
+    } else this.headValid = false;
     this.sources.left = this.sources.right = null;
     for (const src of session.inputSources) {
       if (!src.gamepad || (src.handedness !== 'left' && src.handedness !== 'right')) continue;

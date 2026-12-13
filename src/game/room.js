@@ -140,7 +140,9 @@ export class Room {
     this.floorY = -1.1;
     this.surfaces = []; // horizontal (tables etc.), arena-local
     this.walls = []; // { point, normal, matrixInv, poly } in arena local
-    this.planeSource = []; // raw planes in world space: { matrix, poly, orientation, label }
+    this.planeSource = [];
+    this.virtualRoom = null;
+    this.eyeHeight = 1.5;
     this.planesVersion = 0;
     this.rifts = {};
     for (const [name, s] of Object.entries(RIFT_SLOTS)) {
@@ -196,15 +198,24 @@ export class Room {
     origin.y = headPos.y - 0.27;
     this.arena.position.copy(origin);
     this.arena.rotation.set(0, yaw, 0);
-    this.arena.updateMatrixWorld(true);
-    this.floorY = -origin.y;
+    if (this.virtualRoom) {
+      // local-floor defines Y=0, but its horizontal origin need not be under
+      // the user. Move the scenery, never the tracked eyes or controllers.
+      // If tracking places the eyes near the floor or in the ceiling, keep
+      // the last usable seated/standing height until the next placement.
+      if (headPos.y >= 0.4 && headPos.y <= 2.3) this.eyeHeight = headPos.y;
+      this.virtualRoom.position.set(headPos.x, headPos.y - this.eyeHeight, headPos.z);
+      this.virtualRoom.quaternion.copy(this.arena.quaternion);
+      this.virtualRoom.updateMatrixWorld(true);
+    }
     this._rebuildLocalPlanes();
     this.layoutRifts();
   }
 
-  /** Called with raw detected planes in world space (from XR plane detection or the fake room). */
-  setPlanes(planes) {
+  /** Tracked planes are in XR space. Simulated planes are local to the observatory. */
+  setPlanes(planes, virtualRoom = null) {
     this.planeSource = planes;
+    this.virtualRoom = virtualRoom;
     this.planesVersion++;
     this._rebuildLocalPlanes();
   }
@@ -212,6 +223,9 @@ export class Room {
   _rebuildLocalPlanes() {
     this.arena.updateMatrixWorld(true);
     const inv = this.arena.matrixWorld.clone().invert();
+    // Always transform the original planes so repeated resets cannot accumulate drift.
+    if (this.virtualRoom) inv.multiply(this.virtualRoom.matrixWorld);
+    this.floorY = (this.virtualRoom?.position.y ?? 0) - this.arena.position.y;
     this.walls = [];
     this.surfaces = [];
     const p = new THREE.Vector3();
@@ -387,7 +401,7 @@ export function buildFakeRoom(scene) {
   const group = observatory(W, D, H, cz);
   scene.add(group);
 
-  // Fake detected planes (world space). Plane local: normal +Y, polygon in XZ.
+  // Observatory-local planes. Plane local: normal +Y, polygon in XZ.
   const planes = [];
   const mk = (pos, rotX, rotY, w, h, orientation, label) => {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));

@@ -227,7 +227,11 @@ with a pilot who finished the Gyre on the last ship.
 1. Serve the build over HTTPS or use the USB localhost instructions. Test a
    seated and a standing launch, with clear space for both arms. Enter mixed
    reality with Room Setup available, then without it. Check wall placement,
-   fallback portals, recentring, and return from the system menu.
+   fallback portals, recentring, and return from the system menu. In VR, start
+   off centre within the boundary and face to one side. Check the front window
+   is ahead, the floor is underfoot and a lean leaves the room fixed. Hold the
+   Meta button twice, then try a thumbstick click while paused. Check for height
+   jumps, sideways drift and any separation between the ship and your hand.
 2. Try both hands. Grab and release at different distances, fire, bomb, point
    at menus, check the wrist readout, switch hands and deliberately interrupt
    tracking. Check how haptics feel during sustained fire and a near miss.

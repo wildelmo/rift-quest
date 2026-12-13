@@ -820,6 +820,10 @@ export class Game {
 
     // head
     if (frame.head) {
+      // Recenter before converting either the head or the hands to arena space.
+      if (this.state !== 'playing' && (frame.hands?.left?.edges?.stick || frame.hands?.right?.edges?.stick)) {
+        this.recenter(frame.head);
+      }
       this.headWorld.copy(frame.head.position);
       this.headLocal.copy(frame.head.position);
       this.arena.worldToLocal(this.headLocal);
@@ -1021,7 +1025,6 @@ export class Game {
     // --- buttons that work anywhere
     for (const [name, h] of Object.entries(hands)) {
       if (!h || !h.edges) continue;
-      if (h.edges.stick && this.state !== 'playing') this.recenter(frame.head);
       if (h.edges.b) {
         // B / Y opens and closes the menu
         if (this.state === 'playing') { this._pause(); return; }
