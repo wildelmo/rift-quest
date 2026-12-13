@@ -218,18 +218,6 @@ function taper(r0, r1, len, sides = 6, open = false) {
   return g;
 }
 
-/** Flat wing: a polygon outline in the XZ plane, extruded thin along Y. */
-function wing(points, thickness, bevel = true) {
-  const shape = new THREE.Shape();
-  shape.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0], points[i][1]);
-  shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: bevel, bevelThickness: thickness * 0.4, bevelSize: thickness * 0.5, bevelSegments: 1 });
-  g.translate(0, 0, -thickness / 2);
-  g.rotateX(Math.PI / 2); // shape XY -> XZ
-  return g;
-}
-
 // Eight-sided hull sections from nose to tail. Each station defines
 // [z, half-width, half-height, corner cut, vertical offset].
 function loft(sections) {
@@ -289,7 +277,16 @@ function lathe(stops, sides, gradient = false) {
 
 // LANCET. Nose along -Z, contrails centred on the two turbine throats.
 // The hit marker is drawn separately in player.js.
-export const SHIP_TURBINES = [[-0.021, -0.002, 0.041], [0.021, -0.002, 0.041]];
+export const AIRFRAMES = {
+  kestrel: {
+    name: 'Kestrel', exhaust: [1, 0.45, 0.075],
+    engines: [[-0.024, -0.001, 0.044], [0.024, -0.001, 0.044]],
+  },
+  lancet: {
+    name: 'Lancet', exhaust: [0.2, 0.95, 1],
+    engines: [[-0.021, -0.002, 0.045], [0.021, -0.002, 0.045]],
+  },
+};
 
 // Construct a skin from successive cross-sections in millimetres. Join the
 // sections before computing normals so the highlights flow across the paint.
@@ -321,7 +318,7 @@ function skin(rows, paints) {
   return surface;
 }
 
-export const buildPlayerShip = reuse(() => {
+const buildLancet = reuse(() => {
   const b = new ModelBuilder();
   const { playerHull: ivory, playerDark: petrol, playerGlow: cyan } = PALETTE;
   const red = 0xd31424, garnet = 0x7d101c, pearl = 0xc9d8db, carbon = 0x070e18;
@@ -480,7 +477,7 @@ export const buildPlayerShip = reuse(() => {
 
   // Alternating petals on the exhaust jacket, a dark bore with a blue-hot
   // interior, and a broken ice-blue light guide machined into the lip.
-  const jet = { pos: SHIP_TURBINES[1], ...pair, polished: true };
+  const jet = { pos: [0.021, -0.002, 0.041], ...pair, polished: true };
   const bell = [
     [0.012, -0.026, titanium], [0.0133, -0.021, petrol], [0.0127, -0.014, steel],
     [0.0133, -0.012, titanium], [0.0123, -0.0045, copper], [0.0122, -0.0025, titanium],
@@ -513,6 +510,157 @@ export const buildPlayerShip = reuse(() => {
   return b.factory({ bake: 'lancet', metalness: 0.46, roughness: 0.28, envIntensity: 1.08, uvDensity: 8.25 });
 });
 
+// KESTREL. A forked, low-slung interceptor. All sections are in mm.
+// Negative space separates the two forward spars, the outer hooks and the
+// canted stabilizers. These gaps remain visible even at controller scale.
+const buildKestrel = reuse(() => {
+  const b = new ModelBuilder();
+  const pair = { mirrorX: true }, lamp = { ...pair, glow: true };
+  const black = 0x090f18, carbon = 0x16222f, iron = 0x283643, gun = 0x435566;
+  const plate = 0x728592, silver = 0xe2e7dc, ochre = 0xffa321, brass = 0xa6591c;
+  const gold = 0xffc04e, ice = 0xa6faff;
+  const mm = (x, y, z) => [x / 1000, y / 1000, z / 1000];
+  const panel = (rows, paint, mount = pair) => b.add(skin(rows, paint), null, mount);
+
+  // Tapered pressure hull under the glass and a ventral keel.
+  panel([
+    [-31, 3, 0, -6], [-20, 12, 8, -10], [-5, 17, 12, -13],
+    [12, 18, 14, -11], [26, 11, 11, -7], [38, 6, 5, -3], [40, 0.1, 1, 0],
+  ].map(([z, w, h, k]) => [
+    [0, h, z], [w * 0.56, h - 1, z], [w, h * 0.35, z], [w * 0.91, k * 0.6, z], [w * 0.58, k, z], [0, k - 0.5, z],
+  ]), [iron, gun, carbon, iron, gun]);
+  // Amber-tinted armored canopy. The steel mullion sits behind the reticle.
+  panel([
+    [-28, 1, 2, 2], [-19, 6, 6, 5], [-11, 9, 8, 8], [1, 10.5, 9, 11],
+    [7, 10, 10, 10], [8, 10, 10, 10], [15, 8, 10, 6], [20, 4, 10, 3],
+  ].map(([z, w, y, h]) => [-1.72, -1.32, -0.8, -0.36, 0, 0.36, 0.8, 1.32, 1.72].map(a =>
+    [w * Math.sin(a), y + h * Math.cos(a), z])),
+  (i, j) => i === 4 ? plate : i === 6 ? iron : [black, 0x482213, 0x894516, 0x1e100b][Math.min(j, 7 - j)],
+  { polished: true, smooth: true });
+
+  // Two armored outriggers frame the open prow. The thin, overhanging
+  // leading edges leave a stepped reveal along each black lower sill.
+  const spar = [
+    [-64, 10, 12, -4, -8], [-59, 8, 14, 0, -9], [-46, 7, 17, 3, -10],
+    [-42, 7, 18, 4, -10], [-29, 5, 20, 8, -10], [-11, 10, 22, 11, -11],
+    [6, 12, 26, 9, -10], [17, 15, 29, 5, -10],
+  ];
+  panel(spar.map(([z, a, c, h, k]) => {
+    const w = c - a;
+    return [[a, k + 1, z], [a, h - 1.1, z], [a + w * 0.29, h, z], [c - w * 0.26, h - 1, z],
+      [c, h - 4, z], [c, k + 2, z], [a + w * 0.57, k, z], [a, k + 1, z]];
+  }), (i, j) => {
+    if (i === 2 && j < 5) return j === 1 ? gold : ochre;
+    if (i === 0) return [carbon, gun, gun, iron, black, iron, black][j];
+    return [carbon, plate, gun, iron, black, gun, carbon][j];
+  });
+  panel(spar.slice(1, 6).map(([z, a, c, h]) => [[a - 0.1, h - 2.8, z], [a - 0.1, h - 1.55, z]]), [ice], lamp);
+  for (let i = 0; i < 3; i++) {
+    const z = -37 + i * 3.6, y = 5.44 + i * 1.1;
+    panel([[[10, y, z], [10, y + 0.7, z + 2]], [[14, y - 0.44, z + 0.5], [14, y + 0.28, z + 2.5]]], [black]);
+  }
+  b.add(new THREE.PlaneGeometry(0.0025, 0.0019).rotateY(Math.PI), ice, { ...lamp, pos: mm(11, -6.7, -64.1) });
+
+  // The outer blades sweep forward from a deep, broken trailing edge.
+  // Recesses interrupt the plate instead of thin decals over the whole wing.
+  const blade = [
+    [16, -5, 33, -1, 7], [29, -3, 38, 1, 8], [39, 0, 31, 5, 6.5], [48, -8, 25, 8, 5],
+    [54, -18, 17, 10, 4], [56, -22, 14, 10, 3.8], [58, -26, 11, 9.6, 3.6],
+    [65, -43, -8, 6, 2.5], [69, -51, -30, 2, 1.6], [70, -56, -54, -1, 0.3],
+  ];
+  panel(blade.map(([x, n, t, y, h]) => {
+    const d = t - n;
+    return [[x, y - h * 0.54, t - d * 0.1], [x, y, t], [x, y + h * 0.54, t - d * 0.25],
+      [x, y + h * 0.55, t - d * 0.32], [x, y + h, n + d * 0.36], [x, y + h * 0.62, n + d * 0.14],
+      [x, y, n], [x, y - h, n + d * 0.37], [x, y - h * 0.54, t - d * 0.1]];
+  }), (i, j) => {
+    if (i === 4 || i === 7) return j === 2 ? black : j < 5 ? ochre : brass;
+    if (i === 5 && j === 3) return silver;
+    return [iron, gun, black, iron, gun, plate, carbon, iron][j];
+  });
+  // Navigation strips and the exposed rib beneath each wing.
+  panel(blade.slice(1, 8).map(([x, n, t, y, h]) =>
+    [[x, y + 0.2, t + 0.1], [x, y + h * 0.18 + 0.2, t - (t - n) * 0.069]]), (i) => i === 3 ? black : ice, lamp);
+  panel([[18, -10, 31, -6, 4], [32, 3, 36, -8, 4], [48, 4, 38, -8, 3],
+    [53, -4, 29, -6, 2], [60, -18, 8, 2, 0.8]].map(([x, n, t, y, h]) => [
+    [x, y, t], [x, y + h, n + (t - n) * 0.43], [x, y, n], [x, y - h, n + (t - n) * 0.51], [x, y, t],
+  ]), [gun, carbon, brass, iron]);
+  panel([[[26, -4, 29], [26, -7, 23], [26, -13, 28], [26, -4, 29]],
+    [[32, 3, 19], [32, 1, 12], [32, -11, 22], [32, 3, 19]],
+    [[50, 11, 11], [50, 10, 8], [50, -5, 12], [50, 11, 11]]], [gun, black, iron]);
+
+  // Offset shoulder nacelles feed a pair of rectangular, louvered drives.
+  const trunk = [
+    [-19, 20, 2, 0, -7], [-9, 23, 7, 8, -10], [-6, 23.5, 9, 9, -11],
+    [6, 24, 13, 13, -12], [13, 24, 14, 14, -12], [25, 24, 13.5, 12, -12], [32, 24, 13, 10, -11],
+  ];
+  panel(trunk.map(([z, x, w, h, k]) => [
+    [x - w, k + 4, z], [x - w, h - 4, z], [x - w * 0.49, h, z], [x + w * 0.32, h - 0.35, z],
+    [x + w, h - 6, z], [x + w, k + 3, z], [x + w * 0.61, k, z], [x - w * 0.54, k, z], [x - w, k + 4, z],
+  ]), (i, j) => i === 1 ? black : i === 2 && j === 2 ? carbon :
+    [carbon, gun, iron, plate, iron, black, gun, carbon][j]);
+  for (let i = 0; i < 4; i++) {
+    const z = 13 + 3 * i, h = 14.25 - 0.48 * i;
+    panel([[[18, h, z], [18, h + 1.25, z + 1.25], [18, h - 0.5, z + 2.45]],
+      [[28, h - 0.4, z], [28, h + 0.85, z + 1.25], [28, h - 1, z + 2.45]]].reverse(), [gun, black]);
+    b.add(new THREE.PlaneGeometry(0.007, 0.00085).rotateX(-Math.PI/2), 0xff6b14, {...lamp, pos: mm(23, h - 0.38, z + 2)});
+  }
+
+  // Recessed inlet grilles under the shoulder. Alternating fins leave
+  // the amber radiator visible at oblique angles.
+  panel([[[17, 3, -14], [17, -7, -14]], [[27, 5, -10], [27, -9, -10]]], [black]);
+  for (let i = 0; i < 4; i++) {
+    const x = 19 + i * 2.3, z = -13.8 + i * 0.83;
+    panel([[[x, -7, z], [x - 0.3, -7, z - 0.7], [x + 0.4, -7, z]],
+      [[x, 4, z], [x - 0.3, 4, z - 0.7], [x + 0.4, 4, z]]], [iron, plate]);
+  }
+  // Raised armor over the duct. A double-cut serial stripe is part of
+  // the mesh, so it stays aligned on the outer face of each nacelle.
+  panel([[[25, 7, -8], [30, 4, -7], [30, 0, -7]],
+    [[28, 13, 7], [37.5, 7, 8], [37.5, 1, 8]],
+    [[28, 14.1, 13], [38.6, 8.5, 13], [38.8, 2, 13]],
+    [[28, 13, 25], [37.8, 6.2, 25], [37.7, 0, 25]],
+    [[28, 10.9, 30], [36.9, 5.2, 30], [36.8, 1, 30]]],
+  (i, j) => i === 1 ? (j ? brass : ochre) : j ? carbon : gun);
+  for (const z of [17, 20]) {
+    panel([[[38.8, 2, z], [38.8, 2, z + 1.2]],
+      [[38.5, 6.8, z + 1.6], [38.4, 6.8, z + 2.8]]], [silver]);
+  }
+  for (const x of [17, 20, 23, 26, 29, 32]) {
+    b.add(new THREE.BoxGeometry(0.0013, 0.0013, 0.0065), iron, { ...pair, pos: mm(x, 9.1, 39.4) });
+  }
+
+  // Broad stabilizers flare outwards like a pair of split feathers.
+  panel([[5, 27, 4, 35, 3], [12, 30, 11, 37, 2.5], [26, 38, 29, 45, 1.6],
+    [29, 40, 33, 46, 1.4], [35, 44, 42, 49, 0.7], [36, 45, 44, 49, 0.15]].map(([y, x, n, t, w]) => [
+      [x, y, n], [x + w, y, n + (t - n) * 0.21], [x + w * 0.6, y, t - 2], [x, y, t],
+      [x - w * 0.85, y, t - 3], [x - w, y, n + (t - n) * 0.22], [x, y, n],
+    ]), (i, j) => i === 2 ? ochre : [plate, iron, black, gun, iron, carbon][j]);
+  panel([[[29.9, 12, 37.1], [31, 12, 35.4]], [[37.9, 26, 45.2], [38.7, 26, 43.5]]], [gold], lamp);
+  // The eight-sided throat is built in nested steps. Rim bevels catch the key
+  // light and the slats obscure different parts of the hot core as it banks.
+  const cross = [[-1, 0.38], [-0.68, 1], [0.68, 1], [1, 0.38], [0.88, -0.68], [0.59, -1], [-0.59, -1], [-0.88, -0.68], [-1, 0.38]];
+  const throat = rows => rows.map(([z, w, h]) => cross.map(([x, y]) => [24 + x * w, y * h - 1, z]));
+  panel(throat([[29, 12.7, 10.8], [33, 13.3, 11.2], [37, 12.7, 10], [38.4, 12.8, 10.2],
+    [43, 11.3, 8.9], [44, 10.8, 8.2], [44.1, 9.5, 6.1], [39, 8.4, 5.2]]),
+  (i, j) => i === 3 && j % 2 === 1 ? gun : [carbon, gun, brass, iron, plate, black, brass][i]);
+  panel(throat([[40, 9.2, 6], [41, 7.8, 4.4], [41.5, 6.7, 3.4], [42, 0, 0]]),
+    (i) => [0xff3909, 0xffa51a, 0xfff0bc][i], lamp);
+  for (const y of [-2.65, 0.65]) {
+    b.add(new THREE.BoxGeometry(0.019, 0.0008, 0.003), carbon, { ...pair, pos: mm(24, y, 43.6) });
+  }
+  // A cold spine between the hot drives.
+  panel([[[0, 10, 27], [6, 10, 27], [10, 3, 27]], [[0, 7, 37], [5, 7, 37], [7, -3, 37]],
+    [[0, 0, 49], [3, 0, 48], [4, -4, 45]], [[0, -5, 44], [3, -5, 44], [4, -4, 42]]],
+    [gun, carbon]);
+  panel([[[0, 7.2, 37], [1.15, 7.2, 37]], [[0, 0.2, 49], [0.75, 0.2, 48.9]]], [ice], lamp);
+  return b.factory({ bake: 'kestrel', metalness: 0.55, roughness: 0.31, envIntensity: 1.29, uvDensity: 9 });
+});
+
+export function buildPlayerShip(type = 'kestrel') {
+  return type === 'lancet' ? buildLancet() : buildKestrel();
+}
+
 /** A spinning three-jaw induction cage around an amber plasma cell. */
 export const buildOption = reuse(() => {
   const b = new ModelBuilder();
@@ -539,7 +687,7 @@ export const buildOption = reuse(() => {
 // Hostiles share an armoured iris with a single hot focus. The face that tracks the
 // ship is +Z for the spinning turrets and -Z for craft that bank into their path.
 const DR = {
-  gun: 0x384057, dark: 0x0a1022, mid: 0x708598, light: 0xdec8a3, accent: 0x963431,
+  gun: 0x2c344b, dark: 0x090c1b, mid: 0x63718a, light: 0xc6b599, accent: 0x87362b,
   red: 0xff3521, hot: 0xff8a23, white: 0xffe5bb,
 };
 
@@ -609,19 +757,42 @@ export const buildDart = reuse((kind = 'dart') => {
     [[0, 12, 11], [3, 11, 12], [10, 6, 10], [13, -2, 8]],
     [[0, 10, 28], [1, 9, 27], [4, 8, 25], [7, 3, 21]],
   ], [trim, DR.mid, DR.gun]), null, { mirrorX: true, smooth: true });
-  eye(b, -0.029, 0.0064, hot, 8);
-  nozzle(b, 0, 0, 0.029, 0.0065, hot);
+  // Split mandibles around a vertical slit of white heat. An elongated
+  // emitter echoes the same shape from behind when the formation turns.
+  b.add(lathe([[0.011, 0.001, DR.gun], [0.0085, -0.004, trim], [0.006, -0.004]], 8), null, {
+    pos: [0, -0.001, -0.028], scale: [0.86, 1.22, 1],
+  });
+  b.add(lathe([[0, -0.037, DR.white], [0.003, -0.036, hot], [0.007, -0.029, trim]], 8, true), null,
+    { scale: [0.55, 1.4, 1], glow: true });
+  b.add(skin([
+    [[1, 0, -42], [2, -2, -42], [3, -3, -42], [1, 0, -42]],
+    [[4, 8, -34], [9, -2, -35], [4, -12, -32], [3, -3, -34]],
+    [[5, 10, -20], [16, -1, -20], [8, -9, -19], [5, 0, -20]],
+  ], [DR.mid, DR.gun, trim]), null, { mirrorX: true });
+  b.add(lathe([[0.009, 0.021, DR.dark], [0.0075, 0.031, DR.mid], [0.0048, 0.033]], 8), null,
+    { scale: [0.72, 1.3, 1] });
+  b.add(lathe([[0.005, 0.033, hot], [0, 0.034, DR.white]], 8, true), null,
+    { glow: true, scale: [0.72, 1.3, 1] });
   const top = hornet
-    ? [[8, 0, -14, 18, 4], [18, 3, -25, 15, 6], [28, 4, -38, 1, 4], [31, 2, -46, -19, 2], [26, -2, -55, -54, 0.3]]
+    ? [[6, 0, -16, 17, 4], [16, 5, -29, 19, 7], [24, 13, -39, 2, 6],
+      [27, 17, -50, -28, 4], [23, 12, -59, -49, 2], [18, 1, -62, -61, 0.3]]
     : wraith
-      ? [[7, 0, -22, 12, 5], [20, 4, -15, 25, 5], [36, 7, 0, 27, 3], [48, 4, -6, 14, 2], [56, -4, -24, -23, 0.4]]
-      : [[8, 0, -22, 14, 4], [16, 3, -23, 20, 5], [29, 5, -11, 15, 4], [42, 6, 6, 22, 2], [49, 1, 32, 33, 0.35]];
+      ? [[6, 0, -19, 11, 5], [20, 2, -7, 32, 6], [34, 9, -6, 22, 4],
+        [46, 9, -21, 8, 3], [52, 3, -32, -19, 1.6], [55, -12, -38, -37, 0.4]]
+      : [[6, 0, -22, 5, 5], [17, 2, -25, 17, 6], [28, 6, -18, 8, 6],
+        [40, 6, -4, 15, 4], [49, 4, 18, 26, 2], [54, -2, 47, 48, 0.35]];
   const claw = hornet
-    ? [[8, 0, -14, 17, 3], [17, -1, -25, 11, 4], [25, -1, -36, -4, 3], [19, 2, -51, -50, 0.3]]
+    ? [[7, 0, -16, 15, 3], [17, -1, -25, 16, 6], [31, 1, -37, -1, 4],
+      [31, 4, -49, -27, 3], [18, 2, -58, -57, 0.3]]
     : wraith
-      ? [[8, 0, -16, 12, 4], [20, -3, -6, 23, 5], [33, -6, 7, 24, 3], [47, -2, 35, 36, 0.4]]
-      : [[6, 0, -24, 15, 4], [16, -2, -26, 9, 5], [23, -4, -16, 2, 3], [27, 3, 15, 16, 0.4]];
-  talon(b, claw, lower, { mirrorX: true, rot: [0, 0, -0.78] });
+      ? [[6, 0, -16, 12, 5], [22, -2, -13, 9, 6], [36, -5, -12, 19, 5],
+        [48, -6, 6, 24, 3], [55, 1, 42, 43, 0.4]]
+      : [[7, 0, -20, 12, 4], [20, -3, -22, 5, 5], [32, -5, -14, 9, 3],
+        [36, 0, 2, 14, 2], [32, 6, 34, 35, 0.4]];
+  talon(b, claw, lower, { mirrorX: true, rot: [0, 0, hornet ? -0.55 : -0.91] });
+  // A lighter forward feeler stands free of the main upper mantle.
+  talon(b, [[8, 0, -24, -4, 3], [17, 3, -27, -11, 3], [26, 7, -33, -25, 2],
+    [32, 5, -45, -44, 0.25]], lower, { mirrorX: true, rot: [0, 0, wraith ? 0.08 : 0.38] });
   // Paired heat sinks give the spine a rhythm as the ship banks.
   for (let i = 0; i < 3; i++) {
     b.add(new THREE.PlaneGeometry(0.0025, 0.0035).rotateX(-Math.PI / 2), hot, {
@@ -631,7 +802,7 @@ export const buildDart = reuse((kind = 'dart') => {
   }
   // Put the mirrored upper wing last in both buffers. A damaged craft
   // uses a shorter view, leaving siblings and the undamaged model intact.
-  talon(b, top, shell, { mirrorX: true, rot: [0, 0, hornet ? 0.47 : 0.21] });
+  talon(b, top, shell, { mirrorX: true, rot: [0, 0, hornet ? 0.36 : wraith ? 0.84 : 0.54] });
   const make = b.factory({ bake: kind, metalness: 0.54, roughness: 0.31, uvDensity: 21 });
   const intact = make().userData;
   const split = (mesh, tail) => {
@@ -673,8 +844,9 @@ export const buildBloom = reuse(() => {
     const a = i * Math.PI / 3;
     // Spin about +Y in the blade plane, then roll it onto XY.
     const mount = { rot: [Math.PI / 2, a, 0] };
-    talon(arms, [[20, 0, -6, 9, 4], [34, 5, -12, 17, 7], [54, 9, -10, 15, 7],
-      [67, 7, -5, 19, 4], [78, 3, 11, 25, 2.5], [79, -2, 38, 39, 0.5]],
+    const rise = i % 2 ? -1 : 1;
+    talon(arms, [[20, 0, -6, 9, 4], [35, 9 * rise, -11, 14, 8], [53, 22 * rise, -21, 6, 8],
+      [76, 27 * rise, -14, 13, 4], [85, 20 * rise, 3, 18, 3], [73, 0, 44, 45, 0.5]],
     { edge: DR.light, shell: DR.mid, inner: DR.accent, vein: DR.red }, mount);
     talon(arms, [[18, -1, -8, 5, 3], [31, -7, -17, 7, 5], [45, -8, -22, -5, 4], [55, -1, -31, -30, 0.4]],
       { edge: DR.accent, shell: DR.gun, inner: DR.dark, vein: DR.hot }, mount);
@@ -696,8 +868,13 @@ export function miteGeometries() {
   b.add(lathe([[0, -0.014, DR.white], [0.008, -0.011, DR.red]], 6, true), null, { glow: true });
   b.add(lathe([[0.0055, 0.011, DR.red], [0, 0.013, DR.hot]], 6, true), null, { glow: true });
   for (const a of [-0.72, 0.72]) {
-    const fin = wing([[0.004, -0.007], [0.022, 0.006], [0.02, 0.012], [0.004, 0.008]], 0.0022, false);
-    b.add(fin, DR.mid, { rot: [0, 0, a], mirrorX: true });
+    // A bent spine instead of a straight fin, still cheap in large swarms.
+    const fin = skin([
+      [[4, 0, 8], [4, 2, -4], [4, 0, -10], [4, -2, -3], [4, 0, 8]],
+      [[14, 2, 2], [13, 4, -6], [13, 1, -10], [13, 0, -6], [14, 2, 2]],
+      [[20, 0, 19], [20, 0, 18.8], [20, 0, 18.5], [20, -0.1, 19], [20, 0, 19]],
+    ], [DR.gun, DR.light, DR.mid, DR.accent]);
+    b.add(fin, null, { rot: [0, 0, a], mirrorX: true });
   }
   return b.geometries(12);
 }
@@ -718,6 +895,9 @@ export const buildLancer = reuse(() => {
   talon(b, [[28, 1, -4, 55, 4], [37, 4, -13, 51, 6], [49, 8, 10, 43, 4],
     [57, 12, 34, 61, 2], [56, 18, 79, 80, 0.3]],
     { edge: DR.light, shell: DR.mid, inner: DR.accent, vein: DR.red }, pair);
+  talon(b, [[17, -6, -51, 9, 7], [26, -8, -55, -19, 7], [34, -8, -64, -41, 4],
+    [32, 0, -92, -91, 0.25]], { edge: DR.light, shell: DR.gun, inner: DR.dark, vein: DR.hot },
+    { ...pair, rot: [0, 0, -0.54] });
   b.add(loft([[-0.041, 0.009, 0.008, 0.004], [0.024, 0.017, 0.017, 0.009], [0.064, 0.012, 0.011, 0.004]]), DR.gun);
   b.add(new THREE.BoxGeometry(0.056, 0.008, 0.05), DR.dark, { pos: [0, -0.004, -0.009] });
   b.add(new THREE.BoxGeometry(0.004, 0.003, 0.05), DR.red, { pos: [0, 0.016, 0.026], glow: true });
@@ -766,6 +946,11 @@ export const buildCarrier = reuse(() => {
   talon(b, [[32, 5, 5, 89, 17], [57, 8, -28, 81, 12], [72, 10, 27, 99, 7], [87, 4, 105, 106, 0.6]],
     { ...claw, shell: DR.accent }, { ...pair, rot: [0, 0, 0.75] });
 
+  // Vented mandibles hang below the deck, clear of the launch bay.
+  for (const tilt of [-0.83, -1.16]) {
+    talon(b, [[28, 0, -61, 25, 14], [63, -3, -92, -4, 19], [86, -2, -103, -44, 12],
+      [94, 6, -119, -88, 7], [82, 15, -145, -144, 0.6]], claw, { ...pair, rot: [0, 0, tilt] });
+  }
   // Emissive deck and closing jaws. Avoid a solid red wall at the sides.
   b.add(rbox(0.088, 0.038, 0.023, 0.008), DR.dark, { pos: [0, 0, -0.106] });
   b.add(new THREE.BoxGeometry(0.07, 0.018, 0.002), DR.red, { pos: [0, 0, -0.118], glow: true });

@@ -7,8 +7,14 @@ and touch modes take you to an orbital observatory above a planet.
 
 ## Play
 
+**Kestrel** is the default gunmetal interceptor. Open **Hangar** on the launch
+screen to inspect the split prow and amber drives, or choose the white **Lancet**.
+Drag the model or focus it and use the arrow keys to rotate it. Press **Fly Kestrel**
+or **Fly Lancet** to save your choice on this device. Both ships have identical
+handling, weapons and hit areas.
+
 Choose a play mode, select **Easy**, **Normal** or **Hard**, then grab the ship.
-Aim its nose at incoming formations. Only the bright core takes damage. A cyan arc
+Aim its nose at incoming formations. Only the core inside the white cockpit ring takes damage. A cyan arc
 counts down your protection after a hit.
 
 - **Quest 3** — Open the game in Meta Quest Browser and choose **Enter mixed reality**.
@@ -130,7 +136,7 @@ detail. Your choices stay on this device.
 The ship meshes, hull panels, orbital sky, portal shaders and effects are procedural.
 Vite bakes ambient occlusion into the shared hull colors at build time. The headset
 renders each fighter with one hull and one glow mesh. Broken wings share a small
-instance batch per fighter class. The launcher uses original key art in `public/rift.webp`. Space Grotesk and Orbitron
+instance batch per fighter class. The launcher uses original key art in `public/kestrel.webp` and `public/rift.webp`. Space Grotesk and Orbitron
 are bundled locally. See [third-party notices](public/THIRD-PARTY-NOTICES.txt).
 
 The score trades a four-note call between lead synth and bells in **Signal Return**

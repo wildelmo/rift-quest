@@ -6,11 +6,11 @@
     <meta name="theme-color" content="#030818" />
     <title>RIFT — Mixed Reality Bullet Hell</title>
     <link rel="icon" href="./favicon.svg" />
-    <link rel="preload" href="./rift.webp" as="image" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="craft" viewBox="0 0 24 24"><path d="M4 19 1.5 6l5.5 6 1-2 2-8 2 6 2-6 2 8 1 2 5.5-6L20 19l-5-2-3 4-3-4z"/><path d="m9 17 3-5 3 5"/></symbol>
       <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
       <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
       <symbol id="settings" viewBox="0 0 24 24"><path d="M9.8 2h4.4l.6 2.6 2 .9 2.4-1.3 2.2 3.9-2 1.8v4.2l2 1.8-2.2 3.9-2.4-1.3-2 .9-.6 2.6H9.8l-.6-2.6-2-.9-2.4 1.3-2.2-3.9 2-1.8V9.9l-2-1.8 2.2-3.9 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
@@ -30,6 +30,7 @@
           <svg><use href="#chevron"/></svg>
         </button>
         <div class="tools">
+          <button id="hangar-open" disabled><svg><use href="#craft"/></svg>Hangar</button>
           <button class="icon" id="toggle-sound" aria-label="Mute sound" disabled><svg><use href="#volume"/></svg></button>
           <button class="icon" id="config-open" aria-label="Settings" disabled><svg><use href="#settings"/></svg></button>
         </div>
@@ -61,9 +62,20 @@
       <noscript>RIFT requires JavaScript and WebGL 2.</noscript>
     </main>
 
+    <dialog id="hangar" aria-labelledby="hangar-title">
+      <h2 id="hangar-title">Hangar</h2>
+      <div class="switch" role="group" aria-label="Ship">
+        <button data-craft="kestrel">Kestrel</button><button data-craft="lancet">Lancet</button>
+      </div>
+      <div id="turntable" tabindex="0" aria-label="Ship preview. Drag or use the arrow keys to rotate."></div>
+      <p class="hint">Drag to rotate</p>
+      <p class="note">Both ships have the same controls, firepower and hit area. The white cockpit ring marks your vulnerable core.</p>
+      <button id="equip" class="launch-btn">Fly Kestrel</button>
+    </dialog>
+
     <dialog id="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">How to play</h2>
-      <p>Break the Gyre, then follow the Solar Wake to the Helix. Only the bright core of your ship can take a hit. Skim past shots to earn graze points.</p>
+      <p>Break the Gyre, then follow the Solar Wake to the Helix. Only the area inside the white cockpit ring can take a hit. Skim past shots to earn graze points.</p>
       <div class="switch">
         <button id="guide-desk" aria-pressed="true">Desktop</button>
         <button id="guide-xr" aria-pressed="false">Quest</button>

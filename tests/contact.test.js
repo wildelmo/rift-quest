@@ -129,6 +129,35 @@ test('smouldering panels inherit momentum and never reignite after a clear', () 
   assert.ok(fx.debris.every(d => !d.plate && !d.smolder));
 });
 
+test('the hangar switches shells without changing the grip, collision marker or shot origins', () => {
+  const arena = new Group();
+  const shots = new PlayerShots(arena);
+  const ship = new Ship(arena, shots, { spawn() {} }, { play() {} });
+  const { group, core, aim } = ship;
+  const count = group.children.length;
+  assert.equal(ship.craft, 'kestrel');
+  const volley = type => {
+    ship.selectCraft(type);
+    ship.reset();
+    ship.held = true;
+    ship.update(1 / 90, { trigger: true }, { firing: true });
+    assert.equal(ship.model.userData.hull.geometry.userData.bake, type);
+    assert.equal(group.children.length, count);
+    assert.equal(core.parent, group);
+    assert.equal(aim.parent, group);
+    assert.ok(ship.trails.every(t => t.mesh.material.uniforms.uColor.value.r === ship.airframe.exhaust[0]));
+    const result = shots.live.map(s => [s.x, s.y, s.z, s.vx, s.vy, s.vz, s.radius, s.dmg]);
+    shots.clear();
+    return result;
+  };
+  const a = volley('kestrel');
+  assert.equal(a.length, 2);
+  assert.deepEqual(volley('lancet'), a);
+  ship.selectCraft('invalid');
+  assert.equal(ship.craft, 'lancet');
+  assert.deepEqual(volley('kestrel'), a);
+});
+
 test('a shield fracture starts on the incoming side and clears without granting extra protection', () => {
   const s = new Ship(new Group(), {}, { spawn() {} }, {});
   s.group.rotation.y = 0.72;

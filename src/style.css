@@ -34,11 +34,42 @@ button svg, footer svg {
 }
 #overlay::before, #overlay::after { content: ''; position: fixed; inset: 0; z-index: -1; }
 #overlay::before {
-  background: linear-gradient(90deg, #02081777 0%, transparent 50%), url('/rift.webp') 50% 50% / cover no-repeat;
+  background: linear-gradient(90deg, #02081777 0%, transparent 50%), var(--cover, url('/kestrel.webp')) 50% 50% / cover no-repeat;
 }
 #overlay::after { background: linear-gradient(#02071477, transparent 15%, transparent 82%, #02071499); }
 header { justify-content: space-between; }
-.tools { gap: 12px; }
+#overlay[data-craft=lancet] { --cover: url('/rift.webp'); }
+.tools { gap: clamp(6px,1vw,12px); }
+#hangar-open {
+  height: 46px; padding: 0 1.25em; gap: .65em; color: white;
+  border: 1px solid var(--edge); border-radius: 28px; background: #02091dc9;
+  text-transform: uppercase; font-size: 13px; font-weight: 700; letter-spacing: .12em;
+}
+#hangar-open svg { color: var(--amber); }
+#hangar-open:hover { border-color: var(--ice); }
+#hangar { width: min(94vw, 620px); }
+#hangar .switch { margin-top: 0; }
+#turntable {
+  margin-top: 1em; touch-action: none; height: clamp(170px, 37vh, 340px);
+  cursor: grab; background: radial-gradient(ellipse, #213e51, #040c19 80%);
+}
+#turntable canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+#turntable:active { cursor: grabbing; }
+#hangar .hint { text-align: center; margin: -.1em 0 0; padding: 0 0 1em; background: #040c19;
+  font-size: .77em; letter-spacing: .17em; color: var(--ice); text-transform: uppercase; }
+#hangar .note { margin: 1em 0; }
+#equip { justify-content: center; background: var(--ice); color: #031525; }
+#equip::before { background: linear-gradient(110deg, #8ffaff, #27d6ef); }
+@media (max-width: 480px) {
+  #hangar-open { font-size: 11px; padding: 0 .8em; height: 39px; }
+  .tools .icon { width: 39px; height: 39px; }
+  #overlay .record { gap: 7px; }
+  #overlay .record strong { font-size: 14px; }
+  #overlay .record svg:last-child { display: none; }
+}
+@media (max-width: 368px) {
+  #hangar-open svg, #overlay .record svg { display: none; }
+}
 .icon {
   width: 46px; height: 46px; justify-content: center; background: #02091dc9;
   border-radius: 50%; border: 1px solid var(--edge);
@@ -145,7 +176,7 @@ select, .switch button, #drills button { padding: .65em; background: #030c21; bo
 }
 @media (max-aspect-ratio: 1/1) {
   #overlay { grid-template-rows: auto 1fr auto; }
-  #overlay::before { background-position: 90% top; background-size: auto 58vh; }
+  #overlay::before { background-position: 82% top; background-size: auto 58vh; }
   #overlay::after { background: linear-gradient(#020714aa,transparent 15%,transparent 35%,#020714 58%); }
   .launch { margin: max(28vh, 120px) auto 2vh; align-self: end; width: min(85vw, 43vh); }
   .tagline { font-size: min(2.9vw, 1.5vh); }

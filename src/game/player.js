@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { difficulty } from './difficulty.js';
 import { Billboards, SHAPE, uploadPrefix } from '../engine/billboards.js';
 import { rand } from '../engine/math.js';
-import { buildPlayerShip, buildOption, SHIP_TURBINES } from './models.js';
+import { buildPlayerShip, buildOption, AIRFRAMES } from './models.js';
 import { COLORS } from './fx.js';
 
 // The player's ship. Its pose is the controller pose, one-to-one, every frame - no smoothing.
@@ -66,7 +66,8 @@ void main() {
   float rail = 1.0 - smoothstep(0.0, 0.14, abs(side - 0.57));
   float heat = (1.0 - vAge) * (1.0 - vAge);
   float a = heat * (0.42 * (1.0 - side) + 0.28 * rail + 0.56 * core);
-  vec3 col = mix(vec3(0.12, 0.36, 1.0), uColor, 1.0 - vAge);
+  vec3 fade = uColor.r > uColor.b ? vec3(0.8, 0.08, 0.01) : vec3(0.12, 0.36, 1.0);
+  vec3 col = mix(fade, uColor, 1.0 - vAge);
   col = mix(col, vec3(1.0), core * heat);
   gl_FragColor = vec4(col * a, a * 0.35);
 }
@@ -301,8 +302,7 @@ export class Ship {
     this.fx = fx;
     this.sfx = sfx;
     this.group = new THREE.Group();
-    this.model = buildPlayerShip();
-    this.group.add(this.model);
+    this.selectCraft('kestrel');
     parent.add(this.group);
 
     this.core = hitMarker();
@@ -377,7 +377,7 @@ export class Ship {
     this.aim.position.set(0, -0.004, -0.062);
     this.group.add(this.aim);
 
-    this.trails = SHIP_TURBINES.map(() => new Trail(parent));
+    this.trails = this.airframe.engines.map(() => new Trail(parent, { color: this.airframe.exhaust }));
     this.options = [];
     this.optionModels = [];
     for (let i = 0; i < SHIP.maxOptions; i++) {
@@ -395,6 +395,21 @@ export class Ship {
     this.vel = new THREE.Vector3();
     this.forward = new THREE.Vector3(0, 0, -1);
     this.reset();
+  }
+
+  // Swap only the visible shell. The grip pose, cockpit, sight and collision
+  // radius stay on the parent, so both designs fly and score identically.
+  selectCraft(type) {
+    if (!Object.hasOwn(AIRFRAMES, type) || type === this.craft) return;
+    if (this.model) this.group.remove(this.model);
+    this.craft = type;
+    this.airframe = AIRFRAMES[type];
+    this.model = buildPlayerShip(type);
+    this.group.add(this.model);
+    for (const trail of this.trails || []) {
+      trail.clear();
+      trail.mesh.material.uniforms.uColor.value.fromArray(this.airframe.exhaust);
+    }
   }
 
   reset() {
@@ -556,12 +571,13 @@ export class Ship {
     const speed = this.vel.length();
     _v2.set(0, 0, 1).applyQuaternion(this.quat);
     const len = 0.3 + Math.min(speed, 1.5) * 0.3;
-    for (let i = 0; i < SHIP_TURBINES.length; i++) {
-      const [x, y, z] = SHIP_TURBINES[i];
-      _v.set(x, y, z + 0.006).applyQuaternion(this.quat).add(this.pos);
+    const { engines, exhaust } = this.airframe;
+    for (let i = 0; i < engines.length; i++) {
+      const [x, y, z] = engines[i];
+      _v.set(x, y, z + 0.002).applyQuaternion(this.quat).add(this.pos);
       this.trails[i].push(_v, this.time, visible);
       if (!visible || dt <= 0) continue;
-      this.fx.spawn({ x: _v.x, y: _v.y, z: _v.z, vx: _v2.x * len, vy: _v2.y * len, vz: _v2.z * len, life: 0.07, size: 0.018, size1: 0.006, color: COLORS.white, color1: COLORS.cyan, shape: SHAPE.GLOW, additive: 0.85 });
+      this.fx.spawn({ x: _v.x, y: _v.y, z: _v.z, vx: _v2.x * len, vy: _v2.y * len, vz: _v2.z * len, life: 0.064, size: 0.014, size1: 0.003, color: exhaust, color1: exhaust, shape: SHAPE.GLOW, additive: 0.8, alpha: 0.72 });
     }
   }
 

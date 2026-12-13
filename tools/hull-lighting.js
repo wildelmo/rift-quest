@@ -73,7 +73,7 @@ export function visibility(geometry) {
 export function hullLighting() {
   const result = {};
   for (const model of [
-    buildPlayerShip(), buildOption(), buildDart(), buildDart('hornet'), buildDart('wraith'),
+    buildPlayerShip(), buildPlayerShip('lancet'), buildOption(), buildDart(), buildDart('hornet'), buildDart('wraith'),
     buildBloom(), buildLancer(), buildCarrier(), gyrePod(), gyreEmitter(), gyreFins(),
     cinderModel(), solarchModel().body,
   ]) {

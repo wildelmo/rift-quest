@@ -46,7 +46,8 @@ test('common ship meshes stay within their draw and triangle limits', () => {
     return (geo.index?.count ?? geo.attributes.position.count) / 3;
   }
   for (const [name, model, limit, draws] of [
-    ['player', buildPlayerShip(), 2000, 2],
+    ['kestrel', buildPlayerShip(), 2000, 2],
+    ['lancet', buildPlayerShip('lancet'), 2000, 2],
     ['dart', buildDart(), 550, 2],
     ['bloom', buildBloom(), 800, 4],
     ['lancer', buildLancer(), 850, 2],
@@ -73,7 +74,7 @@ test('baked hull lighting pairs one byte per painted vertex without changing the
   const original = player.attributes.color.array.slice();
   const baked = hullLighting();
   assert.deepEqual(player.attributes.color.array, original);
-  for (const craft of [buildPlayerShip(), buildDart(), buildDart('hornet'), buildDart('wraith'),
+  for (const craft of [buildPlayerShip(), buildPlayerShip('lancet'), buildDart(), buildDart('hornet'), buildDart('wraith'),
     buildBloom(), buildLancer(), buildCarrier(), cinderModel(), solarchModel().body, buildOption(),
     gyrePod(), gyreEmitter(), gyreFins()]) {
     craft.traverse(obj => {

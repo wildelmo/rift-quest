@@ -23,9 +23,28 @@ The workflows require no Claude tooling to run the checks here.
 | Hear the fight change | The A–D–F–E call returns through Signal Return, The Gyre, Solar Wake and The Helix at 136, 150, 160 and 176 BPM. Seven stems per track change the mix across waves, upgrades and boss phases. | Listen across a wave clear, pause, boss entry, result and quick retry. Compare mute, music and effects controls independently. |
 | Retry without losing a fair record | Continue restores stock and starts a new score at the last checkpoint. The one-credit medal requires a continuous clear. Practice and automated flights leave records alone. | Check the flight log after defeat, continue, practice and a fresh run. |
 
+## Kestrel and the hangar
+
+Kestrel is the default ship. From the launcher, open Hangar, rotate each ship,
+equip Lancet, reload, and then switch to Kestrel. The model, launcher art and
+exhaust should change together. Tests cover this flow with mouse and touch.
+The Quest 3 emulator enters mixed reality with Lancet on the left, then
+re-enters VR with Kestrel on the right. The preview returns the same WebGL
+canvas to the game when it closes.
+
+| Ship | Triangles | Hull and glow draws |
+| --- | ---: | ---: |
+| Kestrel | 1,840 | 2 |
+| Lancet | 1,952 | 2 |
+
+Both ships use the same collision marker and launch points. The hangar only
+renders on interaction. No turntable rendering runs during a flight.
+
 ## Combat and readability
 
-A clean install passed 102 unit tests and generated identical release files.
+The combat checkpoint at `4fb06ab` passed 102 unit tests after a clean install
+and generated identical release files. The Kestrel build passed 103 tests and
+is the revised build in the opening fight comparison below.
 The Quest 3 emulator exercised both controllers across mixed reality and VR.
 The flight review compared the revised build with `ea97c92`. The camera and
 input path in the opening fight stay fixed. Run the following after building
@@ -44,9 +63,9 @@ first one along its path. Piercing shots still strike each target once.
 | --- | ---: | ---: |
 | Mean impact distance from the collider surface | 5.840 mm | < 0.001 mm |
 | Maximum impact distance | 27.717 mm | < 0.001 mm |
-| Mean draws per frame | 29.30 | 30.10 |
-| Mean triangles per frame | 6,431 | 6,495 |
-| Peak triangles per frame | 7,500 | 7,178 |
+| Mean draws per frame | 29.30 | 30.11 |
+| Mean triangles per frame | 6,431 | 6,772 |
+| Peak triangles per frame | 7,500 | 7,710 |
 
 The distance here measures the collision sphere. A detailed mesh can extend
 beyond it. The revised build kept 28 geometries, 14 textures, 17 programs

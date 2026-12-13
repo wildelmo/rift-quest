@@ -7,6 +7,7 @@ import { XRInput, DesktopInput, BotInput } from './input/input.js';
 import { seedRandom } from './engine/math.js';
 import * as models from './game/models.js';
 import { setupLauncher } from './launcher.js';
+import { setupHangar } from './hangar.js';
 import { configureDisplay, displaySettings, FlightTimings, FrameBudget } from './engine/display.js';
 
 const params = new URLSearchParams(location.search);
@@ -314,6 +315,8 @@ const syncLauncher = setupLauncher(
   settings, startWave, options.practice, timings,
 );
 
+setupHangar(renderer, scene, game.ship);
+
 // ------------------------------------------------------------------ XR planes
 
 let nextPlanePoll = 0;
@@ -351,7 +354,7 @@ function pollPlanes(frame, time) {
 // ------------------------------------------------------------------ loop
 
 window.addEventListener('resize', () => {
-  if (renderer.xr.isPresenting) return;
+  if (renderer.xr.isPresenting || document.getElementById('hangar').open) return;
   updateDesktopLens();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });

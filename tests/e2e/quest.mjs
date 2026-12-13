@@ -34,12 +34,18 @@ try {
   for (const [mode, hand, bomb, menu] of [['ar', 'left', 'x-button', 'y-button'], ['vr', 'right', 'a-button', 'b-button']]) {
     const press = (id, value) => page.evaluate(([hand, id, value]) =>
       window.quest.controllers[hand].updateButtonValue(id, value), [hand, id, value]);
+    const craft = mode === 'ar' ? 'lancet' : 'kestrel';
+    await page.click('#hangar-open');
+    await page.click('#hangar [data-craft=' + craft + ']');
+    await page.click('#equip');
+    await page.waitForSelector('#app canvas');
     await page.click('#btn-' + mode);
     await page.waitForFunction(() => {
       const { renderer, game } = window.__rift;
       return renderer.xr.isPresenting && renderer.xr.getSession()?.inputSources.length === 2 &&
         game.state === 'title' && renderer.info.render.calls > 0;
     });
+    assert.equal(await page.evaluate(() => window.__rift.game.ship.craft), craft);
     if (mode === 'ar') {
       await page.waitForFunction(() => window.__rift.room.rifts.front.onWall);
       const z = await page.evaluate(() => window.__rift.room.rifts.front.position.z);

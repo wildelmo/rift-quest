@@ -123,7 +123,7 @@ export class Fx {
     const scale = heavy ? 1.45 : 1;
     const heat = armor ? STEEL : INCANDESCENT;
     this.spawn({ x: p.x, y: p.y, z: p.z, life: 0.062, size: 0.048 * scale, size1: 0.008,
-      color: COLORS.white, color1: heat, shape: SHAPE.STAR, additive: 0.68 });
+      color: COLORS.white, color1: heat, shape: SHAPE.STAR, additive: 0.68, rot: Math.atan2(normal.y, normal.x) });
     this.spawn({ x: p.x, y: p.y, z: p.z, life: 0.095, size: 0.028 * scale, size1: 0.003,
       color: heat, color1: armor ? COLORS.blue : CINDER, alpha: 0.75, shape: SHAPE.GLOW, rot: 0 });
     this.sparks(p, heavy ? 7 : armor ? 2 : 3, heat, armor ? 0.88 : 0.57, {

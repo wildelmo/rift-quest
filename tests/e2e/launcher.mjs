@@ -28,6 +28,26 @@ try {
       const menu = document.getElementById('overlay');
       return menu.scrollHeight <= menu.clientHeight + 1 && menu.scrollWidth <= menu.clientWidth + 1;
     }), true, 'launcher fits viewport');
+    // The hangar borrows the game canvas. Check the actual CSS size too,
+    // since stale fullscreen dimensions can put the preview outside the modal.
+    const craft = () => page.evaluate(() => window.__rift.game.ship.craft);
+    assert.equal(await craft(), 'kestrel');
+    await press('#hangar-open');
+    await page.waitForFunction(() => {
+      const target = document.getElementById('turntable');
+      const canvas = target.querySelector('canvas');
+      return canvas && canvas.clientWidth === target.clientWidth && canvas.clientHeight === target.clientHeight;
+    });
+    const canvas = page.locator('#turntable canvas');
+    const firstAngle = await canvas.screenshot();
+    await page.focus('#turntable');
+    await page.keyboard.press('ArrowLeft');
+    assert.notDeepEqual(await canvas.screenshot(), firstAngle, 'rotation changes the preview');
+    await press('#hangar [data-craft=lancet]');
+    assert.equal(await craft(), 'kestrel', 'preview leaves the active ship alone');
+    await press('#equip');
+    await page.waitForSelector('#app canvas');
+    assert.equal(await craft(), 'lancet');
     await press('#guide-open');
     await press('#guide-xr');
     assert.ok(await page.isVisible('#keys-xr'));
@@ -38,6 +58,13 @@ try {
     await press('#silence');
     await press('#config .icon');
     await page.reload();
+    await page.waitForFunction(() => !!window.__rift);
+    assert.equal(await craft(), 'lancet');
+    await press('#hangar-open');
+    await press('#hangar [data-craft=kestrel]');
+    await press('#equip');
+    await page.waitForSelector('#app canvas');
+    assert.equal(await craft(), 'kestrel');
     await press('#config-open');
     assert.equal(await page.inputValue('#quality'), 'fast');
     assert.ok(await page.isChecked('#silence'));
