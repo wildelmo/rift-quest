@@ -23,6 +23,9 @@ const worlds = {
   storm: { seed: 203, light: [178, 123, 254], dust: [84, 76, 194], bodies: [
     [177, -46, 245, 'storm', 0.18], [-199, -60, 63, 'gas', 0.19, 0.17, [164, 190, 253]],
   ] },
+  mirror: { seed: 63, light: [59, 178, 255], dust: [31, 93, 179], bodies: [
+    [-171, -78, 123, 'crescent', 0.1], [171, -78, 123, 'crescent', -0.1, 0, [127, 245, 237]],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -103,6 +106,11 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         }
         return;
       }
+      if (kind === 'crescent') {
+        shade = sat(0.98 * (tilt < 0 ? -side : side) - 0.29 * dy / r - 0.82 * z) * (0.48 + a + 0.4 * b);
+        for (let c = 0; c < 3; c++) rgb[c] = 3 + 4 * c + light[c] * (shade + 0.66 * air);
+        return;
+      }
       if (kind === 'rock') {
         shade *= 0.68;
         white = 0.35 * b;
@@ -139,7 +147,14 @@ function render(key, { seed, light, dust, bodies }) {
     const nebula = sat(0.5 + 0.45 * cos(fy + 2) - 0.7 * a) * (0.08 + b * b * 0.68);
     const star = rand() < 0.005 ? 20 + rand() ** 4 * 207 : rand() * 3;
     for (let c = 0; c < 3; c++) rgb[c] = 3 + 4 * c + nebula * dust[c] + star;
-    for (const [cx, cy, r, kind, tilt, rings, tint] of columns[x]) {
+    // Past the horizon, sample the reflected latitude with wave displacement.
+    if (key === 'mirror' && dy > 35 && Math.abs(dx) < 730) {
+      const depth = dy - 35;
+      const y0 = floor(H / 2 + 35 - depth * (0.9 + 0.17 * sin(1.2 * dy + b * 4)));
+      const x0 = floor(x + (b - 0.5) * 28 + 2 * sin(dy * 4));
+      const strength = sat(1 - depth / 315) * (0.4 + 0.3 * a);
+      for (let c = 0; c < 3; c++) rgb[c] += strength * image[(y0 * W + x0) * 3 + c];
+    } else for (const [cx, cy, r, kind, tilt, rings, tint] of columns[x]) {
       if (abs(dx - cx) < 2.3 * r && abs(dy - cy) < 2.3 * r)
         body(rgb, tint || light, dx - cx, dy - cy, r, kind, tilt, rings);
     }

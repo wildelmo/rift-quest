@@ -110,8 +110,8 @@ export class Sentinel {
     this.world = game.world;
     this.art = model(this.world);
     this.root = new THREE.Group();
-    this.body = this.art.hull();
-    this.root.add(this.body);
+    this.shells = Array.from({ length: this.world.shells || 1 }, () => this.art.hull());
+    this.root.add(...this.shells);
     this.root.visible = false;
     game.arena.add(this.root);
     this.station = new THREE.Vector3(0, 0.055, -1.22);
@@ -224,9 +224,12 @@ export class Sentinel {
     const deploy = this.phase === 'intro' ? easeInOutCubic(this.time / 3) : 1;
     if (deploy < 1) this.root.position.lerpVectors(this.entry, this.station, deploy);
     const fade = this.phase === 'dying' ? easeInOutCubic(this.time / 0.98) : 0;
-    this.body.scale.setScalar((0.12 + deploy * 0.88) * (1 - fade));
-    this.body.rotation.y = (1 - deploy) * Math.PI + 0.09 * Math.sin(this.age);
-    this.world.move(this.body, this.time, this.phaseIndex, this);
+    for (let i = 0; i < this.shells.length; i++) {
+      const body = this.shells[i];
+      body.scale.setScalar((0.12 + deploy * 0.88) * (1 - fade));
+      body.rotation.y = (1 - deploy) * Math.PI + 0.09 * Math.sin(this.age);
+      this.world.move(body, this.time, this.phaseIndex, this, i);
+    }
     for (const p of this.parts) p.update(dt);
   }
 
