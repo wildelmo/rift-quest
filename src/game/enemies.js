@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { catmullRom, clamp, rand, segmentSphere, TAU, easeInOutCubic } from '../engine/math.js';
+import { testHull } from './contact.js';
+import { catmullRom, clamp, rand, TAU, easeInOutCubic } from '../engine/math.js';
 import { buildDart, buildBloom, buildLancer, buildCarrier, buildCapsule, buildMine, miteGeometries, hullMaterial, getGlowMaterial, PALETTE, setFlash } from './models.js';
 import { cone, dirTo, fan, normalize, shell } from './patterns.js';
 import { COLORS } from './fx.js';
@@ -39,6 +40,9 @@ export class Enemy {
     this.alive = true;
     this.t = 0;
     this.flash = 0;
+    this.bank = 0;
+    this.fighter = ['dart', 'hornet', 'wraith'].includes(kind);
+    this.ventAt = Infinity;
     this.faceShip = false;
     this.faceVel = true;
     this.mover = null;
@@ -117,9 +121,29 @@ export class Enemy {
       _q.setFromRotationMatrix(_m);
       this.group.quaternion.slerp(_q, 1 - Math.exp(-10 * dt));
     }
+    // Keep the path, collider and attack origin stable. Only the visual shell
+    // banks into a turn or recoils. Authored animation stays on the children.
+    if (this.fighter) {
+      const turn = _v.copy(this.vel).applyQuaternion(_q.copy(this.group.quaternion).invert()).x;
+      const lean = clamp(-turn * 0.95, -0.72, 0.72);
+      this.bank += (lean - this.bank) * (1 - Math.exp(-8 * dt));
+      const roll = this.ventAt < Infinity ? Math.min(0.95, (this.t - this.fracturedAt) * 4) : 0;
+      this.model.rotation.z = this.bank + roll;
+    }
     if (this.flash > 0) {
       this.flash -= dt;
-      if (this.hull) setFlash(this.hull, this.flash > 0 ? 0.85 : 0);
+      this.model.position.multiplyScalar(Math.exp(-25 * dt));
+      if (this.flash <= 0) {
+        this.model.position.setScalar(0);
+        if (this.hull) setFlash(this.hull, 0);
+      }
+    }
+    if (this.t >= this.ventAt) {
+      this.ventAt = this.t + 0.12;
+      // A failing drive sheds sparks down the path it just travelled.
+      const p = _v.set(-this.radius * 0.52, 0, this.radius * 0.62)
+        .applyQuaternion(this.model.quaternion).applyQuaternion(this.group.quaternion).add(this.pos);
+      this.game.fx.vent(p, this.vel, this.radius);
     }
     this.tick && this.tick(dt);
     if (this.t > this.maxLife) this.remove(); // safety net
@@ -127,14 +151,24 @@ export class Enemy {
 
   /** Default collision against a shot travelling from (px,py,pz) to (x,y,z). */
   testShot(s) {
-    const r = this.radius + s.radius;
-    return segmentSphere(s.px, s.py, s.pz, s.x, s.y, s.z, this.pos.x, this.pos.y, this.pos.z, r) >= 0 ? 'hit' : null;
+    return testHull(s, this);
   }
 
   damage(dmg, point) {
     if (!this.alive) return;
     this.hp -= dmg;
-    this.flash = 0.06;
+    if (this.hp > 0) {
+      this.flash = 0.055;
+      if (this.hull) setFlash(this.hull, this.game.room.reduceFlashes ? 0.11 : 0.32);
+      if (point) {
+        this.model.position.subVectors(this.pos, point).applyQuaternion(_q.copy(this.group.quaternion).invert())
+          .clampLength(0, this.radius).multiplyScalar(Math.min(0.22, 0.006 / this.radius));
+      }
+      if (this.hp <= this.maxHp * 0.35 && this.ventAt === Infinity) {
+        this.ventAt = this.fracturedAt = this.t;
+        if (this.fighter) this.game.fx.shedWing(this);
+      }
+    }
     this.game.onEnemyDamaged(this, dmg, point);
     if (this.hp <= 0) this.kill();
   }
@@ -643,7 +677,7 @@ export class Swarm {
       off: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(spread),
       wob: rand(0, TAU), wobF: rand(2, 4), path, duration: duration * pace(), flash: 0, shooter, shot: false,
       aimPoint: (out) => out.copy(m.pos),
-      testShot: (s) => (segmentSphere(s.px, s.py, s.pz, s.x, s.y, s.z, m.pos.x, m.pos.y, m.pos.z, m.radius + s.radius) >= 0 ? 'hit' : null),
+      testShot: (s) => testHull(s, m),
       damage: (dmg, pt) => {
         if (!m.alive) return;
         m.hp -= dmg;

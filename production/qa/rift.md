@@ -14,7 +14,7 @@ The workflows require no Claude tooling to run the checks here.
 
 | Player need | Design decision | How to check |
 | --- | --- | --- |
-| See the vulnerable core against a bright room | A white core, red swept wings and a protection countdown keep the silhouette visible. The background observatory appears in VR and on screen. | Fly near a light wall and a dark wall. Check the core, bullets and protection arc in each eye. |
+| See the vulnerable core against a bright room | A white cockpit ring, red wingtips and a cyan protection countdown keep the silhouette visible. The background observatory appears in VR and on screen. | Fly near a light wall and a dark wall. Check the core, bullets and protection arc in each eye. |
 | Learn one control at a time | The title shows controls for the active input. Practice can start at any wave or boss phase. A short grip loss has a grace period. | Use the launcher, flow and Quest tests, then try both hands on a headset. |
 | Read the boss's final opening | Brackets close into a ring at the ship's depth. On screen the nose turns toward the core. Quest retains direct aim. | In the Heart test a single pointer follows the opening for eight seconds. The armor still rejects shots that miss it. |
 | Learn to time a deflection | A three-volley drill uses the same timing and collision code as normal play. The free hand gets a short cue. Hits have no cost here. | Try pressing early, late and on the cue. Repeat with either hand and verify all nine shots can be returned. |
@@ -23,7 +23,43 @@ The workflows require no Claude tooling to run the checks here.
 | Hear the fight change | The A–D–F–E call returns through Signal Return, The Gyre, Solar Wake and The Helix at 136, 150, 160 and 176 BPM. Seven stems per track change the mix across waves, upgrades and boss phases. | Listen across a wave clear, pause, boss entry, result and quick retry. Compare mute, music and effects controls independently. |
 | Retry without losing a fair record | Continue restores stock and starts a new score at the last checkpoint. The one-credit medal requires a continuous clear. Practice and automated flights leave records alone. | Check the flight log after defeat, continue, practice and a fresh run. |
 
-## Browser verification
+## Combat and readability
+
+A clean install passed 102 unit tests and generated identical release files.
+The Quest 3 emulator exercised both controllers across mixed reality and VR.
+The flight review compared the revised build with `ea97c92`. The camera and
+input path in the opening fight stay fixed. Run the following after building
+both checkouts.
+
+```sh
+node tests/e2e/combat.mjs /path/to/ea97c92/dist dist
+```
+
+The first 108 measured ticks matched for score, ship position, active enemies,
+shots, volleys, kills and hits. The pilot landed 18 hits and destroyed six Darts
+for 4,260 points. When two enemies overlap, an ordinary bolt now hits the
+first one along its path. Piercing shots still strike each target once.
+
+| Opening fight | Previous | Revised |
+| --- | ---: | ---: |
+| Mean impact distance from the collider surface | 5.840 mm | < 0.001 mm |
+| Maximum impact distance | 27.717 mm | < 0.001 mm |
+| Mean draws per frame | 29.30 | 30.10 |
+| Mean triangles per frame | 6,431 | 6,495 |
+| Peak triangles per frame | 7,500 | 7,178 |
+
+The distance here measures the collision sphere. A detailed mesh can extend
+beyond it. The revised build kept 28 geometries, 14 textures, 17 programs
+and 34 arena children after each of three returns to title. Each fighter
+class can draw up to six loose wings in one extra instanced draw.
+
+On a headset, follow incoming rounds against light and dark backgrounds.
+Try both hands and check that short firing ticks give way to stronger impact
+pulses. Listen for the lower knock of a hit and the higher sound of a deflection
+off the Gyre’s armor. Check that the cockpit ring remains visible through the shield
+and that the ripple starts on the side that took the hit.
+
+## Browser verification for the preceding release
 
 Start from a clean install with the commands in the [README](../../README.md).
 The browser checks use system Chromium and SwiftShader. A separate clean install
@@ -38,7 +74,7 @@ by frame. It counts all render passes. Run it on an idle machine.
 npm run profile -- /path/to/ed27df6/dist dist
 ```
 
-The clean Node 24.22 build passed 89 unit tests. Browser checks use Chromium
+The clean Node 24.22 build at `ea97c92` passed 89 unit tests. Browser checks use Chromium
 156. The browser tests exercised mouse and touch launches, practice,
 pause, defeat, continue, menu exit, both stages, all five upgrade decisions,
 both Quest hands in IWER, a simulated wall moving and disappearing, and a blurred XR session. They

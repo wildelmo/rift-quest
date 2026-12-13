@@ -12,7 +12,7 @@ function makeHand() {
     squeeze: 0, trigger: 0, a: false, b: false, stick: false,
     edges: { squeeze: false, trigger: false, a: false, b: false, stick: false },
     prev: { squeeze: false, trigger: false, a: false, b: false, stick: false },
-    tracked: false,
+    tracked: false, pulseUntil: 0, pulseStrength: 0,
   };
 }
 
@@ -88,18 +88,26 @@ export class XRInput {
   }
 
   haptic(hand, intensity, ms) {
+    const now = performance.now();
+    const strength = clamp(intensity, 0, 1);
     const list = hand === 'both' ? ['left', 'right'] : hand ? [hand] : [];
     for (const k of list) {
       const src = this.sources[k];
       const gp = src && src.gamepad;
       if (!gp) continue;
+      // Touch replaces an active pulse when the next one arrives. Keep the
+      // volley ticks from cutting off a stronger hit on the same hand.
+      const h = this.hands[k];
+      if (strength && h.pulseUntil > now && h.pulseStrength > strength) continue;
       const act = gp.hapticActuators && gp.hapticActuators[0];
       try {
         let result;
-        if (act && act.pulse) result = act.pulse(clamp(intensity, 0, 1), ms);
+        if (act && act.pulse) result = act.pulse(strength, ms);
         else if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
-          result = gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(intensity, 0, 1), weakMagnitude: clamp(intensity, 0, 1) });
-        }
+          result = gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength });
+        } else continue;
+        h.pulseUntil = now + ms;
+        h.pulseStrength = strength;
         result?.catch?.(() => {}); // controller disconnected or session interrupted
       } catch { /* haptics unsupported */ }
     }

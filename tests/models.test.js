@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { cinderModel, solarchModel } from '../src/game/solar-enemies.js';
+import { hullLighting } from '../tools/hull-lighting.js';
 import {
   buildPlayerShip, buildDart, buildBloom, buildLancer, buildCarrier, buildMine,
-  miteGeometries, gyreShell, gyreCore, gyrePod, setFlash,
+  miteGeometries, gyreShell, gyreCore, gyrePod, gyreEmitter, gyreFins, buildOption, setFlash,
 } from '../src/game/models.js';
 
 test('repeat spawns share buffers and materials but animate and flash independently', () => {
@@ -50,6 +52,8 @@ test('common ship meshes stay within their draw and triangle limits', () => {
     ['lancer', buildLancer(), 850, 2],
     ['carrier', buildCarrier(), 1200, 2],
     ['mine', buildMine(), 350, 2],
+    ['cinder', cinderModel(), 400, 2],
+    ['solarch', solarchModel().body, 1600, 5],
   ]) {
     let calls = 0, count = 0;
     model.traverse(obj => {
@@ -62,6 +66,28 @@ test('common ship meshes stay within their draw and triangle limits', () => {
   }
   const { hull, glow } = miteGeometries();
   assert.ok(triangles(hull) + triangles(glow) <= 90, 'swarm mesh must stay small at high counts');
+});
+
+test('baked hull lighting pairs one byte per painted vertex without changing the source model', () => {
+  const player = buildPlayerShip().userData.hull.geometry;
+  const original = player.attributes.color.array.slice();
+  const baked = hullLighting();
+  assert.deepEqual(player.attributes.color.array, original);
+  for (const craft of [buildPlayerShip(), buildDart(), buildDart('hornet'), buildDart('wraith'),
+    buildBloom(), buildLancer(), buildCarrier(), cinderModel(), solarchModel().body, buildOption(),
+    gyrePod(), gyreEmitter(), gyreFins()]) {
+    craft.traverse(obj => {
+      // The unlit health gauge is a ring and has normals too.
+      if (!obj.material?.isMeshStandardMaterial) return;
+      const geo = obj.geometry;
+      const name = geo.userData.bake;
+      assert.ok(baked[name], 'missing lighting for ' + name);
+      const exposure = Buffer.from(baked[name], 'base64');
+      assert.equal(exposure.length, geo.attributes.color.count);
+      assert.ok(Math.min(...exposure) > 0 && Math.min(...exposure) < 160);
+      assert.equal(Math.max(...exposure), 255);
+    });
+  }
 });
 
 test('the Gyre cap hides the core until it detaches, then leaves a clear sightline', () => {

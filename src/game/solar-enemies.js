@@ -3,7 +3,7 @@ import { sunbeams } from './sunbeams.js';
 import { TAU, clamp, easeInOutCubic } from '../engine/math.js';
 import { SHAPE } from '../engine/billboards.js';
 import { Enemy, pace } from './enemies.js';
-import { ModelBuilder, getGlowMaterial } from './models.js';
+import { ModelBuilder, getGlowMaterial, talon, eye } from './models.js';
 import { COLORS } from './fx.js';
 import { cone, dirTo } from './patterns.js';
 
@@ -14,58 +14,54 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const PI = Math.PI;
 
 let cinderBody, solarBody, corona;
-function cinderModel() {
+const gilded = { edge: 0xffdc96, shell: BRASS, inner: 0x793d21, vein: SUN };
+const lapis = { edge: 0x9290d6, shell: INDIGO, inner: 0x201936, vein: ICE };
+
+export function cinderModel() {
   if (!cinderBody) {
     const b = new ModelBuilder();
     // The hooked ends of two long sickles close around the glowing receiver.
-    b.add(new THREE.OctahedronGeometry(0.033), INDIGO, { scale: [1, 0.82, 1.55] });
-    b.add(new THREE.TorusGeometry(0.023, 0.004, 4, 10), BRASS, { pos: [0, 0, 0.026] });
-    b.add(new THREE.OctahedronGeometry(0.014), SUN, { glow: true, pos: [0, 0, 0.045] });
-    for (const s of [-1, 1]) {
-      const blade = (x, y, z, length, width, angle, color, glow = false) => {
-        b.add(new THREE.OctahedronGeometry(1), color, {
-          pos: [x * s, y * s, z], scale: [length, width, width], rot: [0, 0, angle], glow,
-        });
-      };
-      blade(0.043, 0.014, 0, 0.056, 0.015, 0.36, BRASS);
-      blade(0.05, 0.009, 0.011, 0.051, 0.006, 0.36, SUN, true);
-      blade(0.059, 0.035, -0.005, 0.046, 0.013, -0.15, INDIGO);
-      blade(0.051, 0.042, 0.008, 0.035, 0.004, -0.18, ICE, true);
-      blade(0.031, -0.023, 0, 0.039, 0.009, -0.78, BRASS);
-      blade(0.031, -0.02, 0.009, 0.03, 0.004, -0.78, ICE, true);
+    b.add(new THREE.IcosahedronGeometry(0.029), INDIGO, { scale: [1, 0.82, 1.55] });
+    eye(b, 0.039, 0.016, SUN, 8);
+    for (const a of [0, PI]) {
+      // Local +Y of each fold faces the player after the quarter turn.
+      const mount = { rot: [PI / 2, a, 0] };
+      talon(b, [[12, 1, -12, 10, 10], [33, 8, -24, 7, 10], [61, 11, -34, -9, 7],
+        [87, 5, -35, -18, 5], [104, -7, -25, -24, 0.4]], gilded, mount);
+      talon(b, [[13, -5, -15, 6, 7], [30, 1, -39, -12, 11], [60, 0, -46, -29, 8],
+        [89, -7, -42, -36, 3], [103, -8, -31, -30, 0.5]], lapis, mount);
+      talon(b, [[10, 1, 2, 19, 6], [34, 6, 14, 36, 6], [52, 6, 36, 45, 3],
+        [63, 1, 56, 57, 0.5]], gilded, mount);
     }
-    cinderBody = b.factory();
+    cinderBody = b.factory({ bake: 'cinder', uvDensity: 10, metalness: 0.52, roughness: 0.32 });
   }
   return cinderBody();
 }
 
-function solarchModel() {
+export function solarchModel() {
   if (!solarBody) {
     const body = new ModelBuilder();
     body.add(new THREE.IcosahedronGeometry(0.083, 1), INDIGO);
     body.add(new THREE.TorusGeometry(0.077, 0.011, 5, 16), BRASS, { pos: [0, 0, 0.028] });
     body.add(new THREE.TorusGeometry(0.041, 0.012, 5, 12), INDIGO, { pos: [0, 0, 0.074] });
     body.add(new THREE.TorusGeometry(0.039, 0.003, 4, 12), ICE, { glow: true, pos: [0, 0, 0.086] });
-    body.add(new THREE.OctahedronGeometry(0.032), SUN, { glow: true, pos: [0, 0, 0.085] });
-    body.add(new THREE.OctahedronGeometry(0.022), 0xfff3ce, { glow: true, pos: [0, 0, 0.109] });
-    solarBody = body.factory({ uvDensity: 6 });
+    eye(body, 0.094, 0.029, SUN, 12);
+    solarBody = body.factory({ bake: 'solarch', uvDensity: 6 });
 
-    // A pinwheel corona rotates independently of the central collider.
+    // The alternating lengths leave a distinct six-point silhouette in motion.
     const rays = new ModelBuilder();
     for (let i = 0; i < 12; i++) {
-      const a = i * TAU / 12, long = i % 2 === 0;
-      const part = (r, z, len, width, turn, paint, glow = false) => {
-        rays.add(new THREE.OctahedronGeometry(1), paint, {
-          pos: [Math.cos(a) * r, Math.sin(a) * r, z],
-          scale: [len, width, width], rot: [0, 0, a + turn], glow,
-        });
-      };
-      part(0.113, 0, 0.052, 0.024, -0.28, INDIGO);
-      part(0.098, 0.022, 0.018, 0.009, -0.28, ICE, true);
-      part(0.148, 0.009, long ? 0.088 : 0.036, 0.018, 0.4, BRASS);
-      part(0.159, 0.026, long ? 0.076 : 0.027, 0.006, 0.4, SUN, true);
+      const mount = { rot: [PI / 2, i * TAU / 12, 0] };
+      talon(rays, [[61, 2, -12, 14, 13], [93, 13, -25, 20, 19], [129, 15, -9, 33, 15],
+        [163, -3, 25, 26, 0.5]], lapis, mount);
+      const profile = i % 2 === 0
+        ? [[78, -4, -9, 18, 14], [120, 12, -15, 28, 14], [169, 28, -29, 10, 13],
+          [216, 13, -41, -25, 6], [233, -6, -55, -54, 0.5]]
+        : [[75, -4, -12, 18, 12], [117, 14, -18, 16, 15], [150, 21, -14, 5, 7],
+          [184, 15, -22, -21, 0.5]];
+      talon(rays, profile, gilded, mount);
     }
-    corona = rays.factory({ uvDensity: 6 });
+    corona = rays.factory({ bake: 'corona', uvDensity: 6, metalness: 0.54, roughness: 0.31 });
   }
   const body = solarBody();
   const crown = corona();

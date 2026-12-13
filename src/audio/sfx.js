@@ -1,5 +1,5 @@
-// Procedural sound design. Every effect is synthesised once into an AudioBuffer with an
-// OfflineAudioContext, then played through equal-power panners so explosions, lasers and the
+// Procedural sound design. Every effect is baked into an AudioBuffer before play,
+// then routed through equal-power panners so explosions, lasers and the
 // boss are heard where they are in the room. The very frequent small sounds (shots, hits,
 // grazes, coins) skip the panner and reverb entirely: two nodes each, rate-capped.
 
@@ -93,11 +93,6 @@ function chime(ctx, out, f, t, gain, dur = 0.28) {
 }
 
 const RECIPES = {
-  shot: [0.105, (c, o) => {
-    tone(c, o, { type: 'triangle', f0: 1020, f1: 230, dur: 0.09, gain: 0.18 });
-    tone(c, o, { f0: 1910, f1: 570, dur: 0.05, gain: 0.085 });
-    noise(c, o, { dur: 0.041, gain: 0.13, f0: 4000, f1: 1200 });
-  }],
   // The low deflector sweep opens the window. Only a successful return
   // adds the bright octave snap. The wing has its own descending answer.
   parry: [0.36, (c, o) => {
@@ -117,48 +112,12 @@ const RECIPES = {
     chime(c, o, 440, 0.025, 0.19, 0.21);
     chime(c, o, 294, 0.092, 0.21, 0.27);
   }],
-  // One longer, deeper pass every sixth volley. The playback path is
-  // as cheap as a regular shot, even with every upgrade active.
-  lance: [0.23, (c, o) => {
-    tone(c, o, { f0: 440, f1: 96, dur: 0.21, gain: 0.31 });
-    tone(c, o, { type: 'triangle', f0: 1830, f1: 290, dur: 0.16, gain: 0.18 });
-    noise(c, o, { f0: 2800, f1: 920, dur: 0.14, gain: 0.16 });
-  }],
   upgrade: [1.05, (c, o) => {
     // Open fifths leave space for either stage's major or minor third.
     [294, 440, 587, 659, 880, 1175].forEach((f, i) => {
       chime(c, o, f, [0, 0.052, 0.104, 0.21, 0.262, 0.314][i], i === 5 ? 0.25 : 0.19, 0.62);
     });
     tone(c, o, { f0: 147, f1: 294, dur: 0.48, gain: 0.19, attack: 0.04 });
-  }],
-  hit: [0.085, (c, o) => {
-    tone(c, o, { f0: 1170, f1: 680, dur: 0.067, gain: 0.21 });
-    tone(c, o, { f0: 2670, f1: 2130, dur: 0.035, gain: 0.16 });
-    noise(c, o, { dur: 0.04, gain: 0.29, f0: 3200, f1: 1100, q: 0.75 });
-  }],
-  tink: [0.28, (c, o) => {
-    for (const [f0, dur, gain] of [[1720, 0.24, 0.16], [2570, 0.18, 0.12], [3940, 0.11, 0.07]]) {
-      tone(c, o, { f0, dur, gain });
-    }
-    noise(c, o, { dur: 0.018, gain: 0.22, f0: 3500 });
-  }],
-  pop: [0.45, (c, o) => {
-    noise(c, o, { dur: 0.32, gain: 0.55, f0: 2600, f1: 380, q: 0.7 });
-    tone(c, o, { f0: 220, f1: 45, dur: 0.22, gain: 0.6 });
-    for (let i = 0; i < 6; i++) noise(c, o, { t: 0.04 + i * 0.045 + Math.random() * 0.02, dur: 0.012, gain: 0.25, filter: 'highpass', f0: 2500 });
-  }],
-  boom: [1.3, (c, o) => {
-    const ws = impact(c, o, 6);
-    noise(c, ws, { dur: 1.1, gain: 0.7, filter: 'lowpass', f0: 4000, f1: 160, q: 0.5 });
-    tone(c, ws, { f0: 140, f1: 32, dur: 0.7, gain: 0.9 });
-    for (let i = 0; i < 10; i++) noise(c, o, { t: 0.05 + Math.random() * 0.6, dur: 0.02, gain: 0.18, filter: 'highpass', f0: 2000 });
-  }],
-  bigboom: [3.4, (c, o) => {
-    const ws = impact(c, o, 10);
-    noise(c, ws, { dur: 3.2, gain: 0.8, filter: 'lowpass', f0: 6000, f1: 90, q: 0.4 });
-    tone(c, ws, { f0: 90, f1: 22, dur: 2.2, gain: 1.0 });
-    tone(c, ws, { type: 'sawtooth', f0: 220, f1: 30, dur: 1.6, gain: 0.25 });
-    for (let i = 0; i < 40; i++) noise(c, o, { t: 0.05 + Math.random() * 2.4, dur: 0.015 + Math.random() * 0.03, gain: 0.12 + Math.random() * 0.15, filter: 'highpass', f0: 1500 + Math.random() * 3000 });
   }],
   graze: [0.12, (c, o) => {
     // A fast, airy Doppler pass in the gap between the shot and the snare.
@@ -184,12 +143,6 @@ const RECIPES = {
     noise(c, ws, { t: 0.42, dur: 2.0, gain: 0.8, filter: 'lowpass', f0: 5000, f1: 120, q: 0.4 });
     tone(c, ws, { t: 0.42, f0: 160, f1: 25, dur: 1.4, gain: 0.9 });
     for (let i = 0; i < 6; i++) tone(c, o, { t: 0.45 + i * 0.03, f0: 1200 + i * 400, f1: 3000 + i * 600, dur: 1.2, gain: 0.04 });
-  }],
-  death: [1.5, (c, o) => {
-    const ws = impact(c, o, 12);
-    noise(c, ws, { dur: 0.9, gain: 0.7, filter: 'lowpass', f0: 3000, f1: 200 });
-    tone(c, ws, { type: 'sawtooth', f0: 600, f1: 40, dur: 1.2, gain: 0.35 });
-    tone(c, o, { type: 'square', f0: 1200, f1: 80, dur: 0.8, gain: 0.08 });
   }],
   warning: [1.25, (c, o) => {
     // Semitone alarm. The second pulse lands on the Gyre's Eb.
@@ -229,13 +182,6 @@ const RECIPES = {
       osc.stop(1);
     }
   }],
-  enemyShot: [0.12, (c, o) => {
-    tone(c, o, { f0: 1100, f1: 420, dur: 0.09, gain: 0.12 });
-  }],
-  enemyShotBig: [0.25, (c, o) => {
-    tone(c, o, { type: 'triangle', f0: 600, f1: 160, dur: 0.2, gain: 0.25 });
-    noise(c, o, { dur: 0.1, gain: 0.12, f0: 1500, f1: 400 });
-  }],
   rift: [2.8, (c, o) => {
     noise(c, o, { dur: 2.4, gain: 0.55, attack: 0.9, filter: 'lowpass', f0: 200, f1: 900, q: 2, release: 'lin' });
     tone(c, o, { f0: 48, f1: 38, dur: 2.5, gain: 0.6, attack: 0.6 });
@@ -268,12 +214,6 @@ const RECIPES = {
   extend: [1.1, (c, o) => {
     [587, 740, 880, 1175, 1480].forEach((f, i) => chime(c, o, f, i * 0.094, 0.174, 0.58));
   }],
-  armorBreak: [0.9, (c, o) => {
-    const ws = impact(c, o, 8);
-    noise(c, ws, { dur: 0.6, gain: 0.6, filter: 'bandpass', f0: 1800, f1: 300, q: 0.6 });
-    for (let i = 0; i < 8; i++) tone(c, o, { t: Math.random() * 0.2, f0: 900 + Math.random() * 2500, dur: 0.3, gain: 0.06 });
-    tone(c, ws, { f0: 180, f1: 40, dur: 0.5, gain: 0.7 });
-  }],
   thrum: [2.25, (c, o) => {
     for (const [f0, gain] of [[73.4, 0.4], [110, 0.22], [146.8, 0.2], [149.5, 0.14]]) {
       tone(c, o, { type: 'triangle', f0, f1: f0 * 0.88, dur: 2.1, gain, attack: 0.34 });
@@ -305,6 +245,7 @@ export class Sfx {
   constructor() {
     this.ctx = null;
     this.buffers = {};
+    this.takes = {};
     this.ready = false;
     this.active = {};
     this.lastPlay = {};
@@ -316,7 +257,7 @@ export class Sfx {
   /** Synthesises every buffer. Safe to call before a user gesture. */
   async prepare() {
     const entries = Object.entries(RECIPES);
-    await Promise.all(entries.map(async ([name, [dur, fn]]) => {
+    const jobs = entries.map(async ([name, [dur, fn]]) => {
       const ctx = new OfflineAudioContext(1, Math.ceil(SR * dur), SR);
       const out = ctx.createGain();
       out.connect(ctx.destination);
@@ -328,7 +269,39 @@ export class Sfx {
       for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
       if (peak > 0.95) for (let i = 0; i < d.length; i++) d[i] *= 0.95 / peak;
       this.buffers[name] = buf;
-    }));
+    });
+    await Promise.all([...jobs, this._prepareImpacts()]);
+  }
+
+  async _prepareImpacts() {
+    let worker, bank;
+    try {
+      worker = new Worker(new URL('./sfx-worker.js', import.meta.url), { type: 'module' });
+      bank = await new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = reject;
+        worker.postMessage(SR);
+      });
+    } catch {
+      // Embedded browsers may block module workers.
+      const { renderImpacts } = await import('./sfx-worker.js');
+      bank = [];
+      for (const group of renderImpacts(SR)) {
+        bank.push(group);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    } finally {
+      worker?.terminate();
+    }
+    for (const [name, takes] of bank) {
+      const buffers = takes.map(data => {
+        const buf = new AudioBuffer({ numberOfChannels: 1, length: data.length, sampleRate: SR });
+        buf.copyToChannel(data, 0);
+        return buf;
+      });
+      this.buffers[name] = buffers[0];
+      if (buffers.length > 1) this.takes[name] = { buffers, next: 0 };
+    }
   }
 
   /** Must be called from a user gesture. */
@@ -417,7 +390,10 @@ export class Sfx {
     }
     this.lastPlay[name] = now;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers[name];
+    // Rejected triggers leave the next cached take untouched.
+    const takes = this.takes[name];
+    src.buffer = takes ? takes.buffers[takes.next] : this.buffers[name];
+    if (takes) takes.next = (takes.next + 1) % takes.buffers.length;
     const jitter = opts.rateJitter ?? (name === 'coin' || TUNED.has(name) ? 0 : 0.04);
     src.playbackRate.value = (opts.rate ?? rate) * (1 + (Math.random() * 2 - 1) * jitter);
     const g = this.ctx.createGain();

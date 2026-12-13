@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { testHull } from './contact.js';
 import { sunbeams } from './sunbeams.js';
 import { clamp, easeInOutCubic, segmentSphere, TAU } from '../engine/math.js';
 import { difficulty } from './difficulty.js';
@@ -38,13 +39,14 @@ class Sun {
   }
 
   testShot(s) {
-    return this.vulnerable && intersect(s, this.pos, this.radius) >= 0 ? 'hit' : null;
+    return this.vulnerable ? testHull(s, this) : null;
   }
 
   damage(dmg, point) {
     if (!this.vulnerable || !this.alive) return;
     this.hp = Math.max(0, this.hp - dmg);
     this.flash = 0.055;
+    setFlash(this.object.userData.hull, this.boss.game.room.reduceFlashes ? 0.11 : 0.32);
     this.boss.game.onEnemyDamaged(this, dmg, point);
     if (!this.hp) {
       this.alive = this.vulnerable = this.object.visible = false;
@@ -70,7 +72,7 @@ class Sun {
     this.pos.addVectors(this.boss.root.position, p);
     if (this.flash > 0) {
       this.flash -= dt;
-      setFlash(this.object.userData.hull, this.flash > 0 ? 0.75 : 0);
+      if (this.flash <= 0) setFlash(this.object.userData.hull, 0);
     }
   }
 }

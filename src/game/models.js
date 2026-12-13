@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hullTextures, boxUVs } from './textures.js';
 
-// Procedural, low-poly but sculpted models. Every model merges its parts into two meshes:
-// a lit "hull" (flat-shaded metal with vertex colours) and an unlit "glow" layer. That keeps
-// each ship at two draw calls while still reading clearly against a real room.
+// Bake mechanical parts together once. A shared PBR shell carries curved and
+// faceted surfaces. A second unlit layer keeps signals clear over a real room.
+const exposure = typeof __RIFT_HULL_AO__ === 'undefined' ? {} : __RIFT_HULL_AO__;
 
 export const PALETTE = {
   playerHull: 0xfff9e9,
@@ -129,16 +129,18 @@ export class ModelBuilder {
     this.glow = [];
   }
 
-  add(geo, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], glow = false, mirrorX = false, polished = false } = {}) {
+  add(geo, color, { pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1], glow = false, mirrorX = false, polished = false, smooth = false } = {}) {
     const place = (mirror) => {
       const g = colorize(geo, color);
       if (glow) {
         g.deleteAttribute('normal');
       } else {
         g.userData.polished = polished;
-        // faceted: recompute per-face normals so armour plates read as crisp facets
-        g.deleteAttribute('normal');
-        g.computeVertexNormals();
+        // Keep authored normals for curved glass and machined rings.
+        if (!smooth || !g.hasAttribute('normal')) {
+          g.deleteAttribute('normal');
+          g.computeVertexNormals();
+        }
       }
       _p.set(pos[0], pos[1], pos[2]);
       _e.set(rot[0], rot[1], rot[2]);
@@ -160,8 +162,19 @@ export class ModelBuilder {
 
   // Bake once per design. Instances get independent visibility, transforms, hit flashes
   // and animation state while sharing the uploaded vertex buffers and material programs.
-  factory({ uvDensity = 9, ...paint } = {}) {
+  factory({ uvDensity = 9, bake, ...paint } = {}) {
     const { hull, glow } = this.geometries(uvDensity);
+    if (hull && bake) {
+      hull.userData.bake = bake;
+      const colors = hull.attributes.color;
+      const light = exposure[bake] && atob(exposure[bake]);
+      if (light?.length === colors.count) {
+        for (let i = 0; i < colors.count; i++) {
+          const k = light.charCodeAt(i) / 255;
+          colors.setXYZ(i, colors.getX(i) * k, colors.getY(i) * k, colors.getZ(i) * k);
+        }
+      }
+    }
     const material = hull && hullMaterial(paint);
     return () => {
       const group = new THREE.Group();
@@ -274,112 +287,260 @@ function lathe(stops, sides, gradient = false) {
   return g;
 }
 
-// LANCET. The white hit marker is drawn over the cockpit in player.js.
-// The engine exits coincide with the two contrail origins. Nose along -Z.
+// LANCET. Nose along -Z, contrails centred on the two turbine throats.
+// The hit marker is drawn separately in player.js.
 export const SHIP_TURBINES = [[-0.021, -0.002, 0.041], [0.021, -0.002, 0.041]];
+
+// Construct a skin from successive cross-sections in millimetres. Join the
+// sections before computing normals so the highlights flow across the paint.
+// A colour supplied on a control point overrides the panel paint, for gradients.
+function skin(rows, paints) {
+  const points = [], faces = [], rgb = [];
+  const n = rows[0].length;
+  const tint = new THREE.Color();
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = 0; j < n; j++) {
+      const [x, y, z] = rows[i][j];
+      points.push(x / 1000, y / 1000, z / 1000);
+      if (i + 1 === rows.length || j + 1 === n) continue;
+      const k = i * n + j;
+      const paint = typeof paints === 'function' ? paints(i, j) : paints?.[j];
+      for (const index of [k, k + n, k + 1, k + 1, k + n, k + n + 1]) {
+        faces.push(index);
+        tint.set(rows[Math.floor(index / n)][index % n][3] ?? paint);
+        rgb.push(tint.r, tint.g, tint.b);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  const surface = g.toNonIndexed();
+  surface.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
+  return surface;
+}
 
 export const buildPlayerShip = reuse(() => {
   const b = new ModelBuilder();
-  const { playerHull: ivory, playerDark: petrol, playerTrim: red, playerGlow: cyan } = PALETTE;
-  const carbon = 0x0a111b, steel = 0x829aad;
-  const pair = { mirrorX: true };
+  const { playerHull: ivory, playerDark: petrol, playerGlow: cyan } = PALETTE;
+  const red = 0xd31424, garnet = 0x7d101c, pearl = 0xc9d8db, carbon = 0x070e18;
+  const steel = 0x648094, titanium = 0x394857, copper = 0xbe7442;
+  const pair = { mirrorX: true }, curved = { ...pair, smooth: true };
+  const enamel = { ...curved, polished: true };
+  const light = { ...pair, glow: true };
+  const mm = (x, y, z) => [x / 1000, y / 1000, z / 1000];
 
-  // Broad arrowhead keel with an angular, racing-striped ceramic nose.
-  b.add(loft([
-    [-0.068, 0.001, 0.001, 0.0005, -0.004],
-    [-0.029, 0.012, 0.006, 0.004, -0.002],
-    [0.007, 0.024, 0.01, 0.006],
-    [0.041, 0.012, 0.005, 0.003],
-  ]), petrol);
-  b.add(loft([
-    [-0.068, 0.001, 0.001, 0.0005, -0.003],
-    [-0.023, 0.013, 0.005, 0.004, 0.004],
-    [0.007, 0.017, 0.005, 0.004, 0.006],
-    [0.042, 0.009, 0.004, 0.003, 0.004],
-  ]), ivory);
-  b.add(loft([
-    [-0.068, 0.0007, 0.0005, 0, -0.002],
-    [-0.023, 0.004, 0.0005, 0, 0.009],
-    [0.011, 0.003, 0.0005, 0, 0.011],
-    [0.04, 0.002, 0.0005, 0, 0.0083],
-  ]), red, { polished: true });
-  b.add(new THREE.BoxGeometry(0.0014, 0.0014, 0.014), cyan, { ...pair, pos: [0.011, 0.0005, -0.034], rot: [0, 0.27, 0], glow: true });
-
-  // Recessed launch rails line up with the two shot origins.
-  b.add(loft([[-0.062, 0.0015, 0.0015, 0], [-0.025, 0.0035, 0.004, 0.002, 0.003]]), petrol,
-    { ...pair, pos: [0.011, -0.007, 0] });
-  b.add(new THREE.BoxGeometry(0.002, 0.002, 0.001), cyan, { ...pair, pos: [0.011, -0.007, -0.062], glow: true });
-
-  // Canopy, gasket, dorsal spine and swept stabiliser.
-  b.add(loft([
-    [-0.03, 0.003, 0.002, 0.0015, 0.006],
-    [-0.006, 0.012, 0.006, 0.004, 0.009],
-    [0.013, 0.009, 0.004, 0.002, 0.009],
-  ]), carbon);
-  b.add(loft([
-    [-0.029, 0.002, 0.001, 0.0009, 0.0075],
-    [-0.011, 0.009, 0.005, 0.0038, 0.012],
-    [0, 0.0095, 0.006, 0.004, 0.013],
-    [0.011, 0.0075, 0.003, 0.002, 0.0115],
-  ]), 0x063153, { polished: true });
-  b.add(loft([[0.009, 0.008, 0.005, 0.003, 0.01], [0.024, 0.007, 0.003, 0.002, 0.009], [0.05, 0.004, 0.002, 0.001, 0.004]]), ivory);
-  const rudder = { pos: [0, 0.006, 0], rot: [0, 0, Math.PI / 2] };
-  b.add(wing([[0, 0.012], [0.024, 0.046], [0.024, 0.053], [0, 0.045]], 0.0025), ivory, rudder);
-  b.add(wing([[0, 0.011], [0.025, 0.045], [0.025, 0.052], [0, 0.02]], 0.0028), red, { ...rudder, polished: true });
-  b.add(rbox(0.018, 0.008, 0.012), carbon, { pos: [0, 0, 0.039] });
-  b.add(new THREE.BoxGeometry(0.012, 0.0018, 0.001), cyan, { pos: [0, 0, 0.045], glow: true });
-
-  // The wing leading edge sweeps straight into the twin red outriggers.
-  b.add(wing([[0.011, -0.025], [0.072, 0.017], [0.072, 0.03], [0.044, 0.029], [0.016, 0.04]], 0.003), ivory, pair);
-  for (const [x, width] of [[0.047, 0.004], [0.053, 0.0018]]) {
-    const z = -0.025 + (x - 0.011) * 0.69;
-    const stripe = wing([[x, z], [x + width, z + width * 0.69], [x + width, 0.029], [x, 0.029]], 0.0006);
-    b.add(stripe, red, { ...pair, polished: true, pos: [0, 0.0026, 0] });
+  // Chine, ceramic shoulders and graphite keel. The vermilion nose dart
+  // widens into the cockpit bezel and narrows again along the dorsal spine.
+  const body = [
+    // z, half-beam, crown, waterline, keel, stripe half-width
+    [-69, 0.42, -2, -2.5, -3, 0.23], [-56, 4, 2.5, -1.4, -5.6, 1.65],
+    [-31, 10, 8, 0, -8.5, 3.6], [-15, 15, 10.1, 0, -9.6, 4.1],
+    [2, 18, 11, 0, -10.1, 4], [15, 15, 13.1, 1, -8, 3.4],
+    [29, 10, 11, 1, -7, 2.7], [43, 7.3, 7.9, 0, -5.7, 1.45],
+  ];
+  b.add(skin(body.map(([z, w, h, y, k, stripe]) => [
+    [0, h, z, z < -54 ? garnet : red], [stripe, h - 0.04 * w, z], [w * 0.78, h - 0.22 * w, z],
+    [w, y + 0.13 * w, z], [w * 0.99, y - 0.16 * w, z],
+    [w * 0.65, k, z], [0, k, z],
+  ]), [red, ivory, pearl, carbon, petrol, titanium]), null, curved);
+  // The split heat sink tucks into the stern between the turbine housings.
+  b.add(skin([
+    [[0, 7.9, 43], [1.45, 7.61, 43], [5.7, 6.3, 43], [7.3, 0.95, 43]],
+    [[0, 4.3, 43.4], [1.55, 4.2, 43.9], [4.8, 3.7, 43.9], [6.3, 0.82, 43.3]],
+    [[0, -3.8, 43.4], [1.55, -3.7, 43.9], [4, -3.15, 43.9], [6.3, -1.1, 43.3]],
+    [[0, -5.7, 43], [1.4, -5.7, 43], [4.75, -5.7, 43], [7.23, -1.17, 43]],
+  ], (i, j) => [[red, pearl, steel], [petrol, carbon, titanium], [steel, titanium, steel]][i][j]), null, pair);
+  for (const y of [-1.5, 1.5]) {
+    b.add(new THREE.PlaneGeometry(0.00265, 0.00105), cyan, { ...light, pos: mm(2.87, y, 44) });
   }
-  b.add(wing([[0, 0.006], [0.005, 0.023], [0, 0.042], [-0.004, 0.024]], 0.002), red, { ...pair, polished: true, pos: [0.072, 0.001, 0], rot: [0, 0, 1] });
-  b.add(new THREE.BoxGeometry(0.0018, 0.0018, 0.008), cyan, { ...pair, pos: [0.072, 0, 0.011], glow: true });
-  // Deep inlet ducts and louvres sit proud of the wing roots.
-  b.add(loft([
-    [-0.022, 0.003, 0.004, 0.002],
-    [-0.005, 0.009, 0.008, 0.003],
-    [0.022, 0.012, 0.01, 0.006],
-  ]), carbon, { ...pair, pos: [0.02, 0, 0] });
-  b.add(wing([[0.019, -0.009], [0.034, 0.007], [0.034, 0.025], [0.019, 0.021]], 0.003), steel, { ...pair, pos: [0, 0.006, 0] });
+
+  // A narrow metal bow divides the windscreen from the sliding canopy.
+  const arch = [
+    // z, radius, sill, rise
+    [-32, 0.6, 7.1, 1.1], [-25, 4.6, 7.3, 4], [-15, 8.25, 7.4, 8.2],
+    [-12, 8.9, 7.5, 9.45], [-11.45, 9, 7.5, 9.66], [-4, 10, 7.8, 11.75],
+    [3.5, 10.2, 8.3, 11.4], [9.5, 9.65, 8.5, 9.4], [12, 9.2, 8.5, 7.8],
+    [12.85, 9, 8.5, 7.2], [21.5, 6.8, 8.4, 2.95],
+  ];
+  b.add(skin(arch.map(([z, w, y, h]) =>
+    [-1.7, -1.28, -0.88, -0.49, 0, 0.49, 0.88, 1.28, 1.7].map(a =>
+      [w * Math.sin(a), y + h * Math.cos(a), z])),
+  (i, j) => {
+    if (i === 3 || i === 8) return titanium;
+    if (i > 8 || !j || j === 7) return carbon;
+    return [0x0a3855, 0x071c30, 0x082740][Math.min(j, 7 - j) - 1];
+  }), null, { polished: true, smooth: true });
+
+  // Variable camber and dihedral make a shallow gull wing. Control surfaces,
+  // twin red identification stripes and the dark edge wrap follow its contour.
+  const stations = [
+    // span, front, back, lift, thickness
+    [13, -26, 37, -2.8, 4], [28, -15, 34, -1.1, 4.5], [39, -6, 26, 2.5, 3.4],
+    [48, 0.5, 23, 2.1, 2.8], [52, 3.1, 23.6, 1.95, 2.5],
+    [53.3, 3.9, 24, 1.85, 2.4], [55, 4.9, 24.5, 1.63, 2.3],
+    [67, 11, 28, -1.3, 1.75], [72, 13, 31, -1.8, 1.5],
+  ];
+  b.add(skin(stations.map(([x, nose, tail, lift, depth]) => [
+    [x, lift - 0.52 * depth, tail - 0.9], [x, lift - 0.15 * depth, tail],
+    [x, lift + 0.41 * depth, tail - 3.9], [x, lift + 0.49 * depth, tail - 4.55],
+    [x, lift + depth, nose + 4], [x, lift + 0.33 * depth, nose + 0.35],
+    [x, lift - 0.07 * depth, nose], [x, lift - depth, nose + 4],
+    [x, lift - 0.52 * depth, tail - 0.9],
+  ]), (i, j) => {
+    if (i === 3 || i === 5) return j === 2 || j === 6 ? garnet : red;
+    return [titanium, pearl, petrol, ivory, pearl, steel, petrol, pearl][j];
+  }), null, curved);
+  // Matched chevrons lie flush on the two wing roots.
+  for (const z of [3, 6]) {
+    const rise = (3 - z) * 0.08;
+    b.add(skin([
+      [[45, 5.03 + rise, z + 3.6], [45, 4.89 + rise, z + 5.1]],
+      [[41, 5.58 + rise, z], [41, 5.47 + rise, z + 1.6]],
+      [[38.5, 5.43 + rise, z + 2.1], [38.5, 5.32 + rise, z + 3.7]],
+    ], [petrol]), null, pair);
+  }
+  // Swept wingtip vanes with an inset blade of light behind the leading edge.
+  b.add(skin([
+    [-2, 70, -1.9, 0.27], [11, 71.2, -0.65, 2.5], [23, 72.2, 0.8, 3.2],
+    [31, 72, 0.15, 2.55], [40, 70.5, -1.7, 0.27],
+  ].map(([z, x, y, r]) => [
+    [x - r, y, z], [x - 0.2 * r, y + r * 1.55, z], [x + 0.4 * r, y + r * 1.35, z],
+    [x + 0.85 * r, y - 0.75 * r, z], [x - 0.25 * r, y - 1.27 * r, z], [x - r, y, z],
+  ]), [red, red, garnet, petrol, carbon]), null, enamel);
+  b.add(skin([
+    [[72.6, -0.7, 8], [72.4, -1.8, 8]], [[74.95, 0.3, 23], [74.85, -1.25, 23]],
+    [[74, -0.9, 31], [73.8, -1.9, 31]],
+  ], [cyan]), null, light);
+
+  b.add(skin([
+    [[67, -1.55, 28.15], [67, -2.3, 28.15]],
+    [[57, 0.9, 25.2], [57, 0.18, 25.2]],
+  ], [cyan]), null, light);
+
+  // Canted annular intakes, a raised fairing over each turbine and a
+  // three-slot heat extractor. Carbide lips on the two underslung rails.
+  const duct = [
+    // z, centre, width, crown, sill
+    [-26, 15, 2, 2, -8], [-23.5, 17, 4.8, 4.2, -8.2],
+    [-10, 20, 8.4, 7.6, -9], [5, 21.8, 11.8, 10.8, -11],
+    [14, 21.6, 12.5, 11.7, -12.1], [19, 21, 12.6, 11.3, -12],
+    [25, 21, 12.5, 10.2, -12.6],
+  ];
+  b.add(skin(duct.map(([z, x, w, h, y]) => [
+    [x - w, y + 2, z], [x - w * 0.74, h - 1.5, z],
+    [x - w * 0.35, h - 0.1, z], [x + w * 0.39, h, z],
+    [x + w * 0.73, h - 1.35, z], [x + w, h - 6, z],
+    [x + w * 0.91, y + 3, z], [x + w * 0.62, y, z], [x - w, y + 2, z],
+  ]), (i, j) => {
+    if (i === 0) return petrol;
+    if (i === 3 && j === 2) return carbon;
+    if (i === 1 && j === 2) return steel;
+    if (i >= 4) return [carbon, titanium, steel, steel, petrol, carbon, petrol, steel][j];
+    return [carbon, titanium, ivory, pearl, steel, carbon, titanium, petrol][j];
+  }), null, enamel);
+  b.add(skin([
+    [[13, 1.6, -26], [13, -7.7, -26]],
+    [[16.9, 1.6, -26], [16.9, -7.7, -26]],
+  ], [carbon]), null, pair);
   for (let i = 0; i < 3; i++) {
-    b.add(new THREE.BoxGeometry(0.008, 0.001, 0.002), carbon, { ...pair, pos: [0.028, 0.0089, 0.008 + i * 0.004], rot: [0.24, -0.14, 0] });
+    const y = 11.2 + i * 0.3, z = 6.2 + 2.8 * i;
+    b.add(skin([
+      [[17.8, y - 0.4, z - 0.7], [17.8, y + 0.45, z + 0.45], [17.8, y - 0.28, z + 0.75]],
+      [[25.9, y - 0.4, z - 0.2], [25.9, y + 0.45, z + 0.95], [25.9, y - 0.28, z + 1.25]],
+    ].reverse(), [steel, titanium]), null, pair);
   }
-  const jet = { pos: SHIP_TURBINES[1], ...pair };
+  b.add(loft([
+    [-0.062, 0.0011, 0.0012, 0], [-0.048, 0.0016, 0.0015, 0],
+    [-0.023, 0.0042, 0.0047, 0.002, 0.0032],
+  ]), petrol, { ...pair, pos: mm(11, -7, 0) });
+  b.add(skin([
+    [[5.6, -3, -47], [10.5, -5.4, -47], [12.4, -5.9, -47], [11.6, -8.2, -47], [5.6, -4.7, -47]],
+    [[8.9, -0.5, -31], [12.6, -2.1, -31], [14.5, -2.9, -31], [14, -8, -31], [6.2, -7.1, -31]],
+    [[12.4, 2.3, -22], [14.3, 1, -22], [15.2, -1.8, -22], [15.7, -8.2, -22], [7.3, -8.8, -22]],
+  ], [titanium, steel, carbon, titanium]), null, pair);
+  b.add(new THREE.PlaneGeometry(0.0018, 0.0016).rotateY(Math.PI), cyan, { ...light, pos: mm(11, -7, -62.2) });
+  b.add(skin([
+    [[5.3, 0, -52], [5.3, -0.65, -52]], [[10.1, 0.5, -31], [10.1, -0.75, -31]],
+  ], [cyan]), null, light);
+  // Fine status strip angled across the duct shoulder.
+  b.add(skin([
+    [[25.4, 10.58, 3.2], [25.4, 10.82, 4.35]],
+    [[19, 9.49, -1.7], [19, 9.74, -0.55]],
+  ], [garnet]), null, pair);
+
+  // Swept dorsal fin and carbon trailing edge.
+  b.add(skin([
+    [7, 9, 31, 42, 2.3], [17, 22, 35, 44, 1.65],
+    [28, 39, 44, 47, 0.95], [30, 42, 45.5, 47.5, 0.08],
+  ].map(([y, front, line, back, t]) => [
+    [0, y, front], [t, y, front + 1.3], [t, y, line], [0.42 * t, y, back], [0, y, back + 0.55],
+  ]), (i, j) => i === 2 ? red : [garnet, red, ivory, petrol][j]), null, { ...pair, polished: true });
+
+  // Alternating petals on the exhaust jacket, a dark bore with a blue-hot
+  // interior, and a broken ice-blue light guide machined into the lip.
+  const jet = { pos: SHIP_TURBINES[1], ...pair, polished: true };
+  const bell = [
+    [0.012, -0.026, titanium], [0.0133, -0.021, petrol], [0.0127, -0.014, steel],
+    [0.0133, -0.012, titanium], [0.0123, -0.0045, copper], [0.0122, -0.0025, titanium],
+    [0.0111, 0.003, steel], [0.0095, 0.0045, carbon], [0.0079, 0.004, petrol],
+    [0.0069, -0.001],
+  ];
+  const petals = lathe(bell, 16);
+  const paint = petals.attributes.color;
+  for (let i = 0; i < 16; i++) {
+    const offset = 6 * (bell.length - 1) * i;
+    for (const j of [1, 3, 5, 6]) {
+      const tint = new THREE.Color(bell[j][2]);
+      const cut = i % 2 ? 0.36 : 1.3;
+      for (let k = 0; k < 6; k++) {
+        const strength = cut * (k === 0 || k === 3 || k === 5 ? 0.35 : 1.6);
+        paint.setXYZ(offset + 6 * j + k, tint.r * strength, tint.g * strength, tint.b * strength);
+      }
+    }
+  }
+  b.add(petals, null, jet);
   b.add(lathe([
-    [0.011, -0.027, petrol], [0.014, -0.021, steel], [0.014, -0.018, carbon],
-    [0.013, -0.009, steel], [0.014, -0.007, petrol], [0.013, 0.002, steel],
-    [0.011, 0.005, carbon], [0.008, 0.005, steel], [0.007, 0.001],
-  ], 16), null, jet);
-  b.add(lathe([
-    [0.007, 0.001, 0x1355dd], [0.0065, 0.004, cyan], [0.004, 0.005, 0x1696dc],
-    [0.003, 0.006, 0xe3ffff], [0, 0.0065, 0xffffff],
+    [0.0075, 0, 0x1249b8], [0.0066, 0.003, cyan], [0.0048, 0.0035, 0x0d9cff],
+    [0.0036, 0.004, 0xd8ffff], [0, 0.0045, 0xffffff],
   ], 16, true), null, { ...jet, glow: true });
-  for (let i = 0; i < 6; i++) {
-    const a = i * Math.PI / 3;
-    const strip = new THREE.RingGeometry(0.009, 0.0104, 3, 1, a + 0.09, Math.PI / 3 - 0.18);
-    b.add(strip.translate(0, 0, 0.0052), cyan, { ...jet, glow: true });
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    b.add(new THREE.RingGeometry(0.0092, 0.01005, 3, 1, a + 0.13, Math.PI / 2 - 0.26).translate(0, 0, 0.00465),
+      cyan, { ...jet, glow: true });
   }
-  return b.factory({ metalness: 0.37, roughness: 0.28, envIntensity: 1.15, uvDensity: 5 });
+  return b.factory({ bake: 'lancet', metalness: 0.46, roughness: 0.28, envIntensity: 1.08, uvDensity: 8.25 });
 });
 
-/** Gradius-style "option" drone */
+/** A spinning three-jaw induction cage around an amber plasma cell. */
 export const buildOption = reuse(() => {
   const b = new ModelBuilder();
-  b.add(new THREE.IcosahedronGeometry(0.0085, 0), 0xffb02e, { glow: true });
-  b.add(new THREE.TorusGeometry(0.0125, 0.0016, 4, 16), 0x6a3b00, {});
-  b.add(new THREE.TorusGeometry(0.0125, 0.0016, 4, 16), 0x6a3b00, { rot: [Math.PI / 2, 0, 0] });
-  return b.factory({ metalness: 0.7, roughness: 0.25 });
+  const { playerHull: ivory, playerDark: petrol } = PALETTE;
+  const gold = 0xff9c12, brass = 0xb66721;
+  b.add(lathe([
+    [0, -0.008, 0xfff9cb], [0.0056, -0.006, 0xffdc58],
+    [0.0081, 0, gold], [0.0056, 0.006, 0xffdc58], [0, 0.008, 0xfff9cb],
+  ], 12, true), null, { glow: true });
+  for (let i = 0; i < 3; i++) {
+    const rot = [0, 0, i * 2 * Math.PI / 3];
+    b.add(skin([
+      [-8.75, 0.8, 1.4], [-6.5, 9.5, 3], [-1.5, 11.75, 3.6],
+      [1.5, 11.75, 3.6], [6.5, 9.5, 3], [8.75, 0.8, 1.4],
+    ].map(([z, r, w]) => [
+      [-w, r - 1, z], [-w * 0.7, r + 0.9, z], [w * 0.7, r + 0.9, z],
+      [w, r - 1, z], [0, r - 2.7, z], [-w, r - 1, z],
+    ]), (i, j) => i === 2 ? petrol : [brass, ivory, brass, petrol, petrol][j]), null, { rot, smooth: true, polished: true });
+    b.add(new THREE.BoxGeometry(0.0032, 0.001, 0.0013).translate(0, 0.0127, 0), gold, { rot, glow: true });
+  }
+  return b.factory({ bake: 'option', metalness: 0.54, roughness: 0.3, uvDensity: 12 });
 });
 
 // Hostiles share an armoured iris with a single hot focus. The face that tracks the
 // ship is +Z for the spinning turrets and -Z for craft that bank into their path.
 const DR = {
-  gun: 0x4b4b6a, dark: 0x1b162b, mid: 0x82829a, light: 0xc0b6ac, accent: 0xb52c4a,
-  red: 0xff254d, hot: 0xff702e, white: 0xfff0e8,
+  gun: 0x384057, dark: 0x0a1022, mid: 0x708598, light: 0xdec8a3, accent: 0x963431,
+  red: 0xff3521, hot: 0xff8a23, white: 0xffe5bb,
 };
 
 function rbox(w, h, d, r = Math.min(w, h, d) * 0.2) {
@@ -389,7 +550,7 @@ function rbox(w, h, d, r = Math.min(w, h, d) * 0.2) {
   return loft([[-z, x - f, y - f, 0], [-z + f, x, y, f], [z - f, x, y, f], [z, x - f, y - f, 0]]);
 }
 
-function eye(b, z, r, color = DR.red, sides = 10) {
+export function eye(b, z, r, color = DR.red, sides = 10) {
   const socket = { pos: [0, 0, z], scale: [r, r, r], rot: [0, z < 0 ? Math.PI : 0, 0] };
   b.add(lathe([
     [1.6, -0.85, DR.gun], [1.4, 0, DR.light], [1.17, 0.16, DR.dark], [0.88, -0.08],
@@ -405,40 +566,97 @@ function nozzle(b, x, y, z, r, color = DR.hot) {
   b.add(lathe([[0.86, 0.72, color], [0, 0.34, DR.white]], 8, true), null, { ...jet, glow: true });
 }
 
-// The three attack patterns read by silhouette as well as colour.
-// Darts bank on an X, Hornets carry forward fangs, Wraiths sweep out to the sides.
+// Folded carapace, specified in mm from root to tip. The bevel runs along
+// the leading edge, and the recessed vein follows the inside of the hook.
+// The same sections can wrap into a rotor or sweep back as a flight surface.
+export function talon(b, sections, paint, mount) {
+  const { edge, shell, inner, vein } = paint;
+  const bands = sections.map(([x, y, nose, tail, h]) => {
+    const chord = tail - nose;
+    return [
+      [x, y, tail], [x, y + h, nose + chord * 0.44],
+      [x, y + h * 0.78, nose + chord * 0.21], [x, y + h * 0.18, nose],
+      [x, y - h * 0.8, nose + chord * 0.36], [x, y, tail],
+    ];
+  });
+  b.add(skin(bands, [inner, shell, edge, shell, DR.gun]), null, mount);
+  // Narrow light follows the ridge, terminating before the bare metal point.
+  const channel = sections.slice(0, -1).map(([x, y, a, z, h]) => [
+    [x, y + h * 1.04, a + (z - a) * 0.48], [x, y + h * 0.86, a + (z - a) * 0.29],
+  ]);
+  b.add(skin(channel, [vein]), null, { ...mount, glow: true });
+}
+
+// The three fighter profiles are readable in silhouette at a distance.
+// Darts have two long swept mantles, hornets dive with forward pincers,
+// and wraiths extend a second pair of hooked vanes beneath their wings.
 export const buildDart = reuse((kind = 'dart') => {
   const b = new ModelBuilder();
   const hornet = kind === 'hornet', wraith = kind === 'wraith';
-  const hot = hornet ? 0xff9916 : wraith ? 0xd04eff : DR.red;
-  const trim = hornet ? 0xe78d20 : wraith ? 0x8645c8 : DR.accent;
+  const hot = hornet ? 0xff980e : wraith ? 0xcf6aff : DR.red;
+  const trim = hornet ? 0xcb7732 : wraith ? 0x735aa6 : DR.accent;
+  const shell = { edge: DR.light, shell: DR.mid, inner: DR.gun, vein: hot };
+  const lower = { edge: trim, shell: DR.gun, inner: DR.dark, vein: hot };
+  // The keel tapers beneath an armoured brow. Only the narrow vent is hot.
   b.add(loft([
-    [-0.026, 0.011, 0.009, 0.004],
-    [-0.011, 0.015, 0.013, 0.007],
-    [0.017, 0.014, 0.012, 0.005],
-    [0.028, 0.009, 0.009, 0.004],
-  ]), DR.gun);
-  b.add(rbox(0.031, 0.027, 0.012, 0.004), trim, { pos: [0, 0, 0.013] });
-  b.add(new THREE.BoxGeometry(0.004, 0.003, 0.027), hot, { pos: [0, 0.012, -0.005], glow: true });
-  eye(b, -0.028, 0.009, hot);
-  nozzle(b, 0, 0, 0.031, 0.007, hot);
-
-  const profile = hornet
-    ? [[0.01, -0.012], [0.037, -0.045], [0.032, -0.008], [0.01, 0.02]]
+    [-0.029, 0.009, 0.004, 0.002, -0.001], [-0.017, 0.015, 0.011, 0.006],
+    [0.006, 0.013, 0.013, 0.006], [0.028, 0.006, 0.006, 0.003, 0.001],
+  ]), DR.dark);
+  b.add(skin([
+    [[0, 2, -36], [3, 1, -35], [8, -1, -31], [10, -3, -28]],
+    [[0, 11, -21], [4, 9, -23], [11, 5, -24], [15, -3, -22]],
+    [[0, 15, -2], [5, 14, -4], [13, 7, -7], [16, -2, -8]],
+    [[0, 12, 11], [3, 11, 12], [10, 6, 10], [13, -2, 8]],
+    [[0, 10, 28], [1, 9, 27], [4, 8, 25], [7, 3, 21]],
+  ], [trim, DR.mid, DR.gun]), null, { mirrorX: true, smooth: true });
+  eye(b, -0.029, 0.0064, hot, 8);
+  nozzle(b, 0, 0, 0.029, 0.0065, hot);
+  const top = hornet
+    ? [[8, 0, -14, 18, 4], [18, 3, -25, 15, 6], [28, 4, -38, 1, 4], [31, 2, -46, -19, 2], [26, -2, -55, -54, 0.3]]
     : wraith
-      ? [[0.01, -0.02], [0.052, 0.033], [0.018, 0.018], [0.01, 0.026]]
-      : [[0.01, -0.019], [0.05, 0.01], [0.046, 0.026], [0.02, 0.015], [0.01, 0.021]];
-  const [x, z] = profile[0], [u, w] = profile[1];
-  const angle = wraith ? 0.26 : hornet ? 0.53 : Math.PI / 4;
-  for (const a of [angle, -angle]) {
-    const mount = { rot: [0, 0, a], mirrorX: true };
-    b.add(wing(profile, 0.0025), DR.mid, mount);
-    const stripe = [[x, z - 0.002], [u, w - 0.002], [u, w + 0.001], [x, z + 0.001]];
-    b.add(wing(stripe, 0.0034, false), hot, { ...mount, glow: true });
-    const fork = [[x, z + 0.004], [(x + u) * 0.5, (z + w) * 0.5 + 0.005], [x, 0.015]];
-    b.add(wing(fork, 0.006, false), trim, mount);
+      ? [[7, 0, -22, 12, 5], [20, 4, -15, 25, 5], [36, 7, 0, 27, 3], [48, 4, -6, 14, 2], [56, -4, -24, -23, 0.4]]
+      : [[8, 0, -22, 14, 4], [16, 3, -23, 20, 5], [29, 5, -11, 15, 4], [42, 6, 6, 22, 2], [49, 1, 32, 33, 0.35]];
+  const claw = hornet
+    ? [[8, 0, -14, 17, 3], [17, -1, -25, 11, 4], [25, -1, -36, -4, 3], [19, 2, -51, -50, 0.3]]
+    : wraith
+      ? [[8, 0, -16, 12, 4], [20, -3, -6, 23, 5], [33, -6, 7, 24, 3], [47, -2, 35, 36, 0.4]]
+      : [[6, 0, -24, 15, 4], [16, -2, -26, 9, 5], [23, -4, -16, 2, 3], [27, 3, 15, 16, 0.4]];
+  talon(b, claw, lower, { mirrorX: true, rot: [0, 0, -0.78] });
+  // Paired heat sinks give the spine a rhythm as the ship banks.
+  for (let i = 0; i < 3; i++) {
+    b.add(new THREE.PlaneGeometry(0.0025, 0.0035).rotateX(-Math.PI / 2), hot, {
+      mirrorX: true, glow: true, pos: [0.007 - i * 0.0005, 0.0102 - i * 0.0009, 0.009 + i * 0.004],
+      rot: [-0.28, 0.54, -0.35],
+    });
   }
-  return b.factory({ metalness: 0.48, roughness: 0.33, uvDensity: 10, envIntensity: 1.25 });
+  // Put the mirrored upper wing last in both buffers. A damaged craft
+  // uses a shorter view, leaving siblings and the undamaged model intact.
+  talon(b, top, shell, { mirrorX: true, rot: [0, 0, hornet ? 0.47 : 0.21] });
+  const make = b.factory({ bake: kind, metalness: 0.54, roughness: 0.31, uvDensity: 21 });
+  const intact = make().userData;
+  const split = (mesh, tail) => {
+    const geo = mesh.geometry;
+    const offset = geo.attributes.position.count - tail.attributes.position.count;
+    const part = new THREE.BufferGeometry();
+    for (const [key, attr] of Object.entries(geo.attributes)) part.setAttribute(key, attr);
+    part.setDrawRange(0, offset);
+    return part;
+  };
+  const hull = split(intact.hull, b.hull.at(-1)), glow = split(intact.glow, b.glow.at(-1));
+  const wing = new THREE.BufferGeometry();
+  for (const [key, attr] of Object.entries(intact.hull.geometry.attributes)) {
+    const data = attr.array.slice(hull.drawRange.count * attr.itemSize);
+    wing.setAttribute(key, new THREE.BufferAttribute(data, attr.itemSize));
+  }
+  wing.computeBoundingBox();
+  const center = wing.boundingBox.getCenter(new THREE.Vector3());
+  wing.translate(-center.x, -center.y, -center.z);
+  const fracture = { hull, glow, wing, center, material: intact.hull.material };
+  return () => {
+    const craft = make();
+    craft.userData.fracture = fracture;
+    return craft;
+  };
 });
 
 export const buildBloom = reuse(() => {
@@ -448,21 +666,21 @@ export const buildBloom = reuse(() => {
   hub.add(taper(0.028, 0.027, 0.028).rotateZ(Math.PI / 6), DR.dark);
   eye(hub, 0.018, 0.015, DR.red, 12);
   hub.add(taper(0.019, 0.012, 0.008, 8), DR.accent, { pos: [0, 0, -0.017] });
-  // Offset hooked petals give the spinning turret a distinct handedness.
+  // Six turbine vanes curl around the rotor. Each wraps over a shorter
+  // counter-swept blade on the reverse, leaving gaps between the teeth.
   const arms = new ModelBuilder();
   for (let i = 0; i < 6; i++) {
     const a = i * Math.PI / 3;
-    const petal = (points, t, color, glow = false) => {
-      const blade = wing(points, t, !glow).rotateX(-Math.PI / 2).rotateZ(a);
-      arms.add(blade, color, { glow });
-    };
-    petal([[-0.005, 0.022], [0.008, 0.04], [0.012, 0.077], [0, 0.085], [-0.009, 0.058]], 0.007, DR.mid);
-    petal([[-0.008, 0.043], [0.009, 0.063], [0.016, 0.082], [-0.007, 0.071]], 0.009, DR.accent);
-    petal([[-0.003, 0.036], [0.012, 0.074], [0.002, 0.076]], 0.017, DR.red, true);
-    arms.add(new THREE.OctahedronGeometry(0.006).translate(0.003, 0.083, 0.003).rotateZ(a), DR.hot, { glow: true });
+    // Spin about +Y in the blade plane, then roll it onto XY.
+    const mount = { rot: [Math.PI / 2, a, 0] };
+    talon(arms, [[20, 0, -6, 9, 4], [34, 5, -12, 17, 7], [54, 9, -10, 15, 7],
+      [67, 7, -5, 19, 4], [78, 3, 11, 25, 2.5], [79, -2, 38, 39, 0.5]],
+    { edge: DR.light, shell: DR.mid, inner: DR.accent, vein: DR.red }, mount);
+    talon(arms, [[18, -1, -8, 5, 3], [31, -7, -17, 7, 5], [45, -8, -22, -5, 4], [55, -1, -31, -30, 0.4]],
+      { edge: DR.accent, shell: DR.gun, inner: DR.dark, vein: DR.hot }, mount);
   }
-  const paint = { metalness: 0.54, roughness: 0.32, uvDensity: 9, envIntensity: 1.3 };
-  const makeHub = hub.factory(paint), makeArms = arms.factory(paint);
+  const paint = { metalness: 0.54, roughness: 0.32, uvDensity: 15, envIntensity: 1.3 };
+  const makeHub = hub.factory({ ...paint, bake: 'hub' }), makeArms = arms.factory({ ...paint, bake: 'arms' });
   return () => {
     const group = makeHub();
     group.userData.petals = makeArms();
@@ -497,7 +715,9 @@ export const buildLancer = reuse(() => {
   for (const z of [-0.048, -0.035, 0.038]) {
     b.add(new THREE.BoxGeometry(0.021, 0.023, 0.005), DR.dark, { ...pair, pos: [0.022, 0, z] });
   }
-  b.add(wing([[0.026, 0.008], [0.061, 0.068], [0.028, 0.056]], 0.003), DR.accent, pair);
+  talon(b, [[28, 1, -4, 55, 4], [37, 4, -13, 51, 6], [49, 8, 10, 43, 4],
+    [57, 12, 34, 61, 2], [56, 18, 79, 80, 0.3]],
+    { edge: DR.light, shell: DR.mid, inner: DR.accent, vein: DR.red }, pair);
   b.add(loft([[-0.041, 0.009, 0.008, 0.004], [0.024, 0.017, 0.017, 0.009], [0.064, 0.012, 0.011, 0.004]]), DR.gun);
   b.add(new THREE.BoxGeometry(0.056, 0.008, 0.05), DR.dark, { pos: [0, -0.004, -0.009] });
   b.add(new THREE.BoxGeometry(0.004, 0.003, 0.05), DR.red, { pos: [0, 0.016, 0.026], glow: true });
@@ -508,46 +728,59 @@ export const buildLancer = reuse(() => {
   for (const z of [-0.052, -0.071, -0.084]) {
     b.add(new THREE.TorusGeometry(0.0115, 0.0018, 4, 8), DR.light, { pos: [0, 0, z] });
   }
-  return b.factory({ metalness: 0.51, roughness: 0.32, uvDensity: 8, envIntensity: 1.3 });
+  return b.factory({ bake: 'lancer', metalness: 0.51, roughness: 0.32, uvDensity: 8, envIntensity: 1.3 });
 });
 
 /** A carrier with a stepped bridge, recessed flight deck and forward mandibles. */
 export const buildCarrier = reuse(() => {
   const b = new ModelBuilder();
   const pair = { mirrorX: true };
+  // A rib cage of overlapping shields with a deep shadow under the crest.
   b.add(loft([
-    [-0.104, 0.052, 0.022, 0.013],
-    [0.04, 0.068, 0.034, 0.014],
-    [0.12, 0.054, 0.028, 0.012],
-  ]), DR.gun);
-  b.add(loft([[-0.096, 0.026, 0.011, 0.008, 0.023], [0.052, 0.047, 0.019, 0.011, 0.034], [0.11, 0.03, 0.014, 0.007, 0.033]]), DR.dark);
-  b.add(rbox(0.052, 0.018, 0.098), DR.mid, { pos: [0, 0.05, 0.038] });
-  b.add(rbox(0.039, 0.032, 0.046), DR.gun, { pos: [0, 0.069, 0.064] });
-  b.add(new THREE.BoxGeometry(0.033, 0.005, 0.003), DR.red, { pos: [0, 0.076, 0.041], glow: true });
-  b.add(new THREE.CylinderGeometry(0.0008, 0.002, 0.048, 5), DR.light, { ...pair, pos: [0.013, 0.1, 0.072] });
+    [-0.112, 0.038, 0.019, 0.012], [-0.048, 0.071, 0.034, 0.018],
+    [0.04, 0.073, 0.039, 0.022], [0.12, 0.054, 0.028, 0.012],
+  ]), DR.dark);
+  const spine = [
+    [-121, 12, 17], [-99, 34, 31], [-65, 43, 43], [-18, 49, 50],
+    [21, 46, 63], [65, 33, 78], [90, 27, 79], [122, 18, 40],
+  ];
+  b.add(skin(spine.map(([z, w, y]) => [
+    [0, y, z], [w * 0.31, y - 3, z], [w * 0.4, y - 9, z],
+    [w * 0.86, y * 0.78, z], [w, 20, z], [w * 0.88, -2, z],
+  ]), [DR.mid, DR.dark, DR.gun, DR.mid, DR.dark]), null, { ...pair, smooth: true });
+  for (let i = 0; i < 5; i++) {
+    const [z, w, y] = spine[i + 1];
+    b.add(skin([
+      [[1, y + 1, z], [9, y + 1, z + 4], [w * 0.7, y * 0.83, z + 13], [w, 14, z + 24]],
+      [[1, y + 10, z + 19], [9, y + 9, z + 24], [w * 0.83, y * 0.93, z + 26], [w + 6, 23, z + 37]],
+      [[1, y + 4, z + 20], [9, y + 4, z + 25], [w * 0.83, y * 0.77, z + 27], [w + 5, 14, z + 39]],
+    ], (side, j) => side ? DR.dark : [DR.light, DR.mid, DR.gun][j]), null, pair);
+  }
+  // The fork at the bow points forward, the side vanes back over the engines.
+  const claw = { edge: DR.light, shell: DR.mid, inner: DR.gun, vein: DR.red };
+  talon(b, [[26, -5, -72, 32, 17], [57, 1, -103, 45, 25], [84, 5, -121, 14, 20],
+    [91, 3, -131, -41, 14], [80, -6, -149, -104, 8], [62, -16, -157, -156, 1]],
+    claw, { ...pair, rot: [0, 0, -0.24] });
+  talon(b, [[46, 5, -46, 92, 20], [81, 15, -74, 91, 23], [101, 21, -36, 54, 14],
+    [113, 19, 23, 87, 8], [108, 32, 127, 128, 0.6]], claw, pair);
+  talon(b, [[32, 5, 5, 89, 17], [57, 8, -28, 81, 12], [72, 10, 27, 99, 7], [87, 4, 105, 106, 0.6]],
+    { ...claw, shell: DR.accent }, { ...pair, rot: [0, 0, 0.75] });
 
   // Emissive deck and closing jaws. Avoid a solid red wall at the sides.
   b.add(rbox(0.088, 0.038, 0.023, 0.008), DR.dark, { pos: [0, 0, -0.106] });
   b.add(new THREE.BoxGeometry(0.07, 0.018, 0.002), DR.red, { pos: [0, 0, -0.118], glow: true });
   b.add(new THREE.BoxGeometry(0.064, 0.006, 0.002), DR.white, { pos: [0, 0, -0.119], glow: true });
   for (let i = 0; i < 4; i++) b.add(new THREE.BoxGeometry(0.004, 0.022, 0.006), DR.gun, { pos: [-0.027 + i * 0.018, 0, -0.119] });
-  b.add(loft([
-    [-0.135, 0.012, 0.014, 0.006, -0.009],
-    [-0.06, 0.021, 0.035, 0.014],
-    [0.073, 0.024, 0.028, 0.01],
-    [0.115, 0.015, 0.019, 0.008],
-  ]), DR.mid, { ...pair, pos: [0.071, 0, 0] });
-  b.add(new THREE.BoxGeometry(0.002, 0.009, 0.11), DR.red, { ...pair, pos: [0.094, 0, 0], glow: true });
-  b.add(new THREE.BoxGeometry(0.016, 0.006, 0.002), DR.red, { ...pair, pos: [0.071, -0.01, -0.135], glow: true });
-  for (let i = 0; i < 6; i++) {
-    const panel = new THREE.BoxGeometry(0.044, 0.01, 0.017);
-    b.add(panel, i < 2 ? DR.accent : DR.gun, { ...pair, pos: [0.071, 0.034 - i * 0.0014, -0.056 + i * 0.025], rot: [-0.29, 0, 0] });
+  for (let i = 0; i < 4; i++) {
+    const z = -51 + 24 * i;
+    b.add(skin([
+      [[43, 17, z], [71, 38, z + 8], [98, 17, z + 23]],
+      [[45, 25, z + 12], [75, 43, z + 19], [102, 21, z + 35]],
+      [[45, 14, z + 13], [74, 35, z + 20], [97, 16, z + 36]],
+    ].reverse(), (side, j) => side ? (j ? DR.accent : DR.gun) : DR.dark), null, pair);
   }
-  b.add(new THREE.CylinderGeometry(0.012, 0.016, 0.015, 8), DR.dark, { ...pair, pos: [0.038, 0.034, -0.036] });
-  b.add(rbox(0.02, 0.011, 0.022), DR.gun, { ...pair, pos: [0.038, 0.044, -0.04] });
-  b.add(taper(0.003, 0.0024, 0.035), DR.light, { ...pair, pos: [0.038, 0.044, -0.064] });
   for (const x of [-0.04, 0.04, -0.014, 0.014]) nozzle(b, x, 0, 0.126, 0.011);
-  return b.factory({ metalness: 0.51, roughness: 0.32, uvDensity: 6, envIntensity: 1.3 });
+  return b.factory({ bake: 'carrier', metalness: 0.51, roughness: 0.32, uvDensity: 6, envIntensity: 1.3 });
 });
 
 /** Each lit prong of the pivot mine counts one incoming beam. */
@@ -558,9 +791,9 @@ export const buildMine = reuse((prongs = 3) => {
   eye(b, 0.011, 0.009, DR.red, 8);
   for (let i = 0; i < prongs; i++) {
     const a = (i / prongs) * Math.PI * 2;
-    const arm = wing([[-0.004, 0.01], [0.005, 0.01], [0.01, 0.026], [-0.002, 0.031]], 0.004).rotateX(-Math.PI / 2);
-    b.add(arm.rotateZ(a), DR.light);
-    b.add(new THREE.OctahedronGeometry(0.006).translate(0, 0.031, 0).rotateZ(a), DR.red, { glow: true });
+    talon(b, [[9, 0, -4, 6, 3], [18, 3, -9, 6, 5], [28, 2, -7, 5, 3], [39, 6, 9, 10, 0.4]],
+      { edge: DR.light, shell: DR.mid, inner: DR.gun, vein: DR.red }, { rot: [Math.PI / 2, a, 0] });
+    b.add(new THREE.OctahedronGeometry(0.004).translate(0.03, 0, 0.005).rotateZ(a), DR.hot, { glow: true });
   }
   return b.factory({ metalness: 0.51, roughness: 0.32, uvDensity: 11, envIntensity: 1.3 });
 });
@@ -575,8 +808,19 @@ export const buildCapsule = reuse((color) => {
 
 /** Debris chunk geometry for instancing */
 export function debrisGeometry() {
-  const g = new THREE.TetrahedronGeometry(1, 0);
-  g.scale(1, 0.6, 1.4);
+  // One broken armour tile. An exposed bevel catches the studio light
+  // while the underside and the sheared-off edge stay dark.
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    -0.94, 0, -0.55, 0.71, 0.1, -0.82, 1.08, 0, 0.49, -0.46, -0.12, 0.87,
+    0.15, 0.36, 0.06, -0.28, -0.34, -0.31,
+  ], 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([
+    0.35, 0.3, 0.26, 1.5, 1.6, 1.8, 1.3, 1.25, 1.22, 0.22, 0.18, 0.18,
+    1.4, 1.5, 1.65, 0.07, 0.05, 0.04,
+  ], 3));
+  g.setIndex([0, 4, 1, 1, 4, 2, 2, 4, 3, 3, 4, 0, 0, 1, 5, 1, 2, 5, 2, 3, 5, 3, 0, 5]);
+  g.computeVertexNormals();
   return g;
 }
 
@@ -748,7 +992,7 @@ export const gyrePod = reuse(() => {
     b.add(taper(0.008, 0.011, 0.046, 6).translate(0.04, 0, 0.031).rotateZ(a), C.bossMetal);
     b.add(taper(0.005, 0.005, 0.004, 6).translate(0.04, 0, 0.054).rotateZ(a), C.enemyHot, { glow: true });
   }
-  return b.factory({ metalness: 0.58, roughness: 0.3 });
+  return b.factory({ bake: 'pod', metalness: 0.58, roughness: 0.3, uvDensity: 14 });
 });
 
 /** Prism emitter. The exposed crystal runs white hot along the firing axis. */
@@ -759,26 +1003,25 @@ export const gyreEmitter = reuse(() => {
   b.add(new THREE.TorusGeometry(0.05, 0.007, 4, 10), C.bossGold);
   b.add(new THREE.TorusGeometry(0.05, 0.007, 4, 10), C.bossMetal, { rot: [0, Math.PI / 2, 0] });
   b.add(new THREE.BoxGeometry(0.03, 0.03, 0.09), C.bossDark, { pos: [0, 0, -0.06] });
-  return b.factory({ metalness: 0.58, roughness: 0.3 });
+  return b.factory({ bake: 'emitter', metalness: 0.58, roughness: 0.3 });
 });
 
 /** Crown fins: big vertical blades above and below the boss for silhouette. */
 export const gyreFins = reuse(() => {
   const b = new ModelBuilder();
   const C = PALETTE;
-  for (const s of [1, -1]) {
-    const fin = wing([[0, 0.0], [0.06, 0.05], [0.02, 0.42], [-0.02, 0.42], [-0.06, 0.05]], 0.012);
-    fin.rotateX(-Math.PI / 2); // XZ -> XY with points going +Y
-    b.add(fin, C.bossMetal, { pos: [0, 0.16 * s, -0.08], rot: [0, 0, s > 0 ? 0 : Math.PI] });
-    b.add(new THREE.BoxGeometry(0.008, 0.3, 0.024), C.enemyGlow, { pos: [0, 0.34 * s, -0.08], glow: true });
-  }
-  for (const s of [1, -1]) {
-    const fin = wing([[0, 0.0], [0.05, 0.04], [0.015, 0.3], [-0.015, 0.3], [-0.05, 0.04]], 0.01);
-    fin.rotateX(-Math.PI / 2);
-    b.add(fin, C.bossDark, { pos: [0.15 * s, 0, -0.1], rot: [0, 0, -s * Math.PI / 2] });
+  for (let i = 0; i < 4; i++) {
+    const mount = { pos: [0, 0, -0.082], rot: [Math.PI / 2, i * Math.PI / 2, 0] };
+    const mantle = { edge: C.bossGold, shell: C.bossMetal, inner: C.bossDark, vein: C.bossSeam };
+    if (i % 2) {
+      talon(b, [[140, 0, -12, 8, 14], [215, 0, -72, 34, 28], [327, 16, -48, 22, 24],
+        [457, 10, -12, 46, 15], [575, -16, -15, -14, 1]], mantle, mount);
+    }
+    talon(b, [[141, -6, -21, 14, 12], [217, -14, -15, 72, 25], [318, -27, -2, 58, 14],
+      [446, 6, -51, -50, 1]], { ...mantle, shell: C.bossPlate }, mount);
   }
   // rear thrusters
   b.add(taper(0.12, 0.08, 0.2, 8), C.bossDark, { pos: [0, 0, -0.26] });
   b.add(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 12).rotateX(Math.PI / 2), C.enemyHot, { pos: [0, 0, -0.365], glow: true });
-  return b.factory({ metalness: 0.56, roughness: 0.32, uvDensity: 4 });
+  return b.factory({ bake: 'fins', metalness: 0.56, roughness: 0.32, uvDensity: 4 });
 });

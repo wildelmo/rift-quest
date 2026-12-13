@@ -61,14 +61,14 @@ const studio = new RoomEnvironment();
 scene.environment = pmrem.fromScene(studio, 0.04).texture;
 studio.dispose();
 pmrem.dispose();
-scene.environmentIntensity = 0.9;
+scene.environmentIntensity = 0.54;
 
-scene.add(new THREE.HemisphereLight(0xe6efff, 0x3a3028, 1.4));
-const key = new THREE.DirectionalLight(0xffffff, 2.2);
-key.position.set(-1.5, 3, 1.5);
+scene.add(new THREE.HemisphereLight(0xc4dfff, 0x5c4034, 0.78));
+const key = new THREE.DirectionalLight(0xffebd4, 2.45);
+key.position.set(-2.7, 3, 1.4);
 scene.add(key);
-const rim = new THREE.DirectionalLight(0xff6ab0, 0.9);
-rim.position.set(1.5, 1, -3);
+const rim = new THREE.DirectionalLight(0x71cfff, 2.15);
+rim.position.set(1.8, 0.7, -3);
 scene.add(rim);
 
 const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.01, 60);

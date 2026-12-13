@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { SHAPE } from '../engine/billboards.js';
+import { resolveHullHits } from './contact.js';
 import { Scheduler } from '../engine/coroutines.js';
 import { chainMultiplier, clamp, rand } from '../engine/math.js';
-import { SHAPE } from '../engine/billboards.js';
 import { Fx, COLORS } from './fx.js';
 import { EnemyBullets, Lasers } from './bullets.js';
 import { Ship, PlayerShots, SHIP } from './player.js';
@@ -172,6 +173,7 @@ export class Game {
   _resetWorld() {
     this.scheduler.cancelAll();
     this.pressureTask = null;
+    this.nextContact = 0;
     this.restReady = false;
     this.hitstop = 0;
     this.pull = null;
@@ -568,10 +570,14 @@ export class Game {
 
   onEnemyDamaged(e, dmg, point) {
     const p = point || e.pos;
-    // every hit lands visibly: a bright impact flare and a few sparks
-    this.fx.spawn({ x: p.x, y: p.y, z: p.z, life: 0.07, size: 0.028, size1: 0.012, color: COLORS.white, color1: COLORS.cyan, shape: SHAPE.STAR, additive: 0.85, rot: Math.random() * 3 });
-    this.fx.sparks(p, 3, COLORS.cyan, 0.45, { sizeScale: 0.8, lifeScale: 0.5 });
-    this.sfx.play('hit', this.worldPos(p), { vol: 0.35, minGap: 0.04 });
+    const normal = _v2.subVectors(p, e.pos).normalize();
+    const heavy = dmg >= 3;
+    this.fx.impact(p, normal, false, heavy);
+    this.sfx.play('hit', this.worldPos(p), { vol: heavy ? 0.53 : 0.39, minGap: 0.04 });
+    if (e.hp > 0 && this.time >= this.nextContact) {
+      this.haptic(heavy ? 0.28 : 0.16, heavy ? 32 : 17);
+      this.nextContact = this.time + 0.105;
+    }
     if (e.kind === 'pod' || e.kind === 'emitter' || e.kind === 'core') this.addScore(Math.round(dmg * 10));
   }
 
@@ -583,10 +589,11 @@ export class Game {
     this.chainMult = chainMultiplier(this.chain);
     this.addScore(e.score * this.chainMult, e.pos, e.score >= 1000);
     const scale = e.explodeScale ?? 1;
-    this.fx.explode(e.pos, scale, { chunkColor: scale > 1 ? PALETTE.enemyHull : PALETTE.enemyTrim });
+    this.fx.explode(e.pos, scale, { chunkColor: PALETTE.enemyHull, velocity: e.vel });
     const wp = this.worldPos(e.pos);
     this.sfx.play(scale >= 2 ? 'boom' : 'pop', wp, { vol: scale >= 2 ? 1 : 0.7, rate: scale >= 2 ? 1 : 1.1 });
-    this.haptic(scale >= 2 ? 0.55 : 0.18, scale >= 2 ? 90 : 25);
+    this.haptic(scale >= 2 ? 0.55 : 0.32, scale >= 2 ? 90 : 35);
+    this.nextContact = this.time + 0.1;
     if (scale >= 2) this.hitstop = Math.max(this.hitstop, 0.05);
     if (e.cancelRadius) this.bullets.cancelRadius(e.pos.x, e.pos.y, e.pos.z, e.cancelRadius, true);
     if (e.dropCapsule) {
@@ -639,7 +646,7 @@ export class Game {
     this.haptic(0.4, 60);
   }
 
-  shipHit() {
+  shipHit(source) {
     const ship = this.ship;
     if (!ship.vulnerable || this.state !== 'playing' || this.boss?.phase === 'dying') return;
     if (this.options.practice && this.options.bombAssist && !ship.shield && this.useBomb()) {
@@ -648,7 +655,10 @@ export class Game {
     }
     this.waveHit = true;
     if (ship.shield) {
-      ship.shield = false;
+      if (source?.dir) _v.copy(source.dir).negate();
+      else if (source) _v.set(-source.vx, -source.vy, -source.vz);
+      else _v.copy(ship.forward);
+      ship.breakShield(_v);
       ship.invuln = 1.3;
       this.bullets.cancelRadius(ship.pos.x, ship.pos.y, ship.pos.z, 0.16, true);
       this.sfx.play('shieldBreak', null, { vol: 1 });
@@ -886,21 +896,14 @@ export class Game {
     this.shots.update(dt, this.fx, (s) => this.findMissileTarget(s));
     for (const s of this.shots.live) {
       if (s.dead) continue;
-      for (const t of this.targets) {
-        if (!t.alive) continue;
-        if (s.hits && s.hits.has(t)) continue;
-        if (t.testShot(s) === 'hit') {
-          t.damage(s.dmg, _v.set(s.x, s.y, s.z));
-          if (s.pierce) s.hits.add(t);
-          else { s.dead = true; break; }
-        }
-      }
+      resolveHullHits(s, this.targets);
       if (!s.dead && this.boss && this.boss.testArmor(s) === 'armor') {
         s.dead = true;
         const hp = s.hitPoint || s;
+        s.x = hp.x; s.y = hp.y; s.z = hp.z;
         _v.set(hp.x, hp.y, hp.z);
-        this.fx.sparks(_v, s.kind === 'wave' ? 18 : 2, COLORS.white, 0.5, { lifeScale: 0.5, sizeScale: 0.8 });
-        this.fx.spawn({ x: _v.x, y: _v.y, z: _v.z, life: 0.08, size: s.kind === 'wave' ? 0.08 : 0.018, color: COLORS.white, shape: SHAPE.STAR, additive: 0.7 });
+        _v2.set(-s.vx, -s.vy, -s.vz).normalize();
+        this.fx.impact(_v, _v2, true, s.kind === 'wave' || s.dmg >= 3);
         this.sfx.play('tink', this.worldPos(_v), { vol: 0.25, minGap: 0.07 });
       }
     }
@@ -916,7 +919,7 @@ export class Game {
     if (this.hasMod('guard')) this.guard.update(dt);
     this.bullets.update(dt, shipState, {
       deflector: this.deflector,
-      onHit: () => this.shipHit(),
+      onHit: source => this.shipHit(source),
       onGraze: () => this.onGraze(),
       onStar: () => {
         this.addScore(100);
@@ -924,7 +927,7 @@ export class Game {
       },
     });
     this.deflector.update(dt);
-    this.lasers.update(dt, shipState, { onHit: () => this.shipHit(), onGraze: () => this.onGraze() });
+    this.lasers.update(dt, shipState, { onHit: source => this.shipHit(source), onGraze: () => this.onGraze() });
 
     // body contact
     if (shipState.vulnerable && shipState.active) {

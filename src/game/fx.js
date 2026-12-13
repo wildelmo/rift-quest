@@ -7,6 +7,8 @@ import { debrisGeometry } from './models.js';
 
 const _u = { x: 0, y: 0, z: 0 };
 const _c = new THREE.Color();
+const _wake = new THREE.Vector3();
+const STEEL = [0.59, 0.81, 1], INCANDESCENT = [1, 0.69, 0.33], CINDER = [0.87, 0.18, 0.025];
 
 export const COLORS = {
   white: [1, 1, 1],
@@ -32,6 +34,8 @@ class Particle {
 export class Fx {
   constructor(parent, room) {
     this.room = room;
+    this.parent = parent;
+    this.panels = new Map();
     this.sprites = new Billboards(4000, { renderOrder: 12 });
     parent.add(this.sprites.mesh);
     this.pool = [];
@@ -41,7 +45,7 @@ export class Fx {
 
     // Debris chunks (instanced), bounce off the real floor and tables.
     this.maxDebris = 260;
-    const dmat = new THREE.MeshStandardMaterial({ metalness: 0.6, roughness: 0.4, flatShading: true });
+    const dmat = new THREE.MeshStandardMaterial({ metalness: 0.66, roughness: 0.34, flatShading: true, vertexColors: true });
     this.debrisMesh = new THREE.InstancedMesh(debrisGeometry(), dmat, this.maxDebris);
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.debrisMesh.setColorAt(0, _c.set(0xffffff));
@@ -113,6 +117,30 @@ export class Fx {
     }
   }
 
+  // Short, hot fragments kick back into the hemisphere facing the shot.
+  // A glancing armour strike is colder and skates further than a penetration.
+  impact(p, normal, armor, heavy) {
+    const scale = heavy ? 1.45 : 1;
+    const heat = armor ? STEEL : INCANDESCENT;
+    this.spawn({ x: p.x, y: p.y, z: p.z, life: 0.062, size: 0.048 * scale, size1: 0.008,
+      color: COLORS.white, color1: heat, shape: SHAPE.STAR, additive: 0.68 });
+    this.spawn({ x: p.x, y: p.y, z: p.z, life: 0.095, size: 0.028 * scale, size1: 0.003,
+      color: heat, color1: armor ? COLORS.blue : CINDER, alpha: 0.75, shape: SHAPE.GLOW, rot: 0 });
+    this.sparks(p, heavy ? 7 : armor ? 2 : 3, heat, armor ? 0.88 : 0.57, {
+      dir: normal, sizeScale: 0.7, lifeScale: 0.35, gravity: -0.52, bounce: false,
+    });
+  }
+
+  vent(pos, vel, radius) {
+    const drift = -0.12 / Math.max(1, vel.length());
+    this.spawn({ x: pos.x, y: pos.y, z: pos.z, vx: vel.x * drift, vy: vel.y * drift + 0.04, vz: vel.z * drift,
+      life: 0.36, size: radius * 0.42, size1: radius * 1.55, color: COLORS.smoke, alpha: 0.45,
+      shape: SHAPE.SMOKE, additive: 0, rot: 0, fadeIn: 0.05 });
+    this.spawn({ x: pos.x, y: pos.y, z: pos.z, vx: vel.x * drift, vy: vel.y * drift - 0.09, vz: vel.z * drift,
+      life: 0.16, size: 0.009, size1: 0.001, color: INCANDESCENT, color1: CINDER, rot: 0, stretch: 0.06,
+      shape: SHAPE.SPARK, additive: 0.4 });
+  }
+
   flash(pos, size, color = COLORS.white, life = 0.12) {
     this.spawn({ x: pos.x, y: pos.y, z: pos.z, life, size, size1: size * 1.6, color, shape: SHAPE.STAR, additive: 0.85, rot: 0.14 });
     this.spawn({ x: pos.x, y: pos.y, z: pos.z, life: life * 1.4, size: size * 1.2, size1: size * 0.4, color, shape: SHAPE.GLOW, additive: 0.9 });
@@ -147,8 +175,38 @@ export class Fx {
     }
   }
 
+  // A single instanced draw per damaged fighter class. Only solid wreckage
+  // separates, so its luminous markings can never resemble a live threat.
+  shedWing(enemy) {
+    const { model, group } = enemy;
+    const { fracture, hull, glow } = model.userData;
+    if (!fracture || hull.geometry === fracture.hull) return;
+    hull.geometry = fracture.hull;
+    glow.geometry = fracture.glow;
+    let batch = this.panels.get(fracture);
+    if (!batch) {
+      const mesh = new THREE.InstancedMesh(fracture.wing, fracture.material, 6);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = mesh.visible = false;
+      mesh.count = 0;
+      batch = { mesh, pieces: [], free: [] };
+      this.parent.add(mesh);
+      this.panels.set(fracture, batch);
+    }
+    const { pieces, free } = batch;
+    const part = pieces.length >= batch.mesh.instanceMatrix.count ? pieces.shift() : free.pop() || {
+      pos: new THREE.Vector3(), vel: new THREE.Vector3(), rot: new THREE.Quaternion(),
+    };
+    part.rot.multiplyQuaternions(group.quaternion, model.quaternion);
+    part.size = model.scale.x;
+    part.age = 0;
+    part.pos.copy(fracture.center).multiplyScalar(part.size).applyQuaternion(part.rot).add(enemy.pos);
+    part.vel.set(-0.22, 0.08, 0.04).applyQuaternion(part.rot).addScaledVector(enemy.vel, 0.64).clampLength(0, 1.3);
+    pieces.push(part);
+  }
+
   /** Spawn tumbling debris chunks that fall and bounce on real surfaces. */
-  chunks(pos, count, color, size = 0.008, speed = 0.5) {
+  chunks(pos, count, color, size = 0.008, speed = 0.5, velocity = null) {
     for (let i = 0; i < count; i++) {
       const d = this.debris.length >= this.maxDebris ? this.debris.shift() :
         this.freeDebris.pop() || { q: new THREE.Quaternion(), axis: new THREE.Vector3(), color: new THREE.Color() };
@@ -162,6 +220,21 @@ export class Fx {
       d.size = size * rand(0.5, 1.4);
       d.life = 0; d.maxLife = rand(2.2, 3.8);
       d.color.set(color);
+      // Two scorched plates retain some of the dying ship's momentum.
+      // Heat, emission schedule and scale must all reset on pool reuse.
+      d.plate = i < 2 && count >= 5;
+      d.smolder = d.plate ? 0.065 + i * 0.055 : 0;
+      if (d.plate) {
+        d.size *= 1.65;
+        d.spin *= 0.67;
+        d.color.lerp(_c.setHex(0x9caeba), 0.34);
+      }
+      if (velocity) {
+        const inherit = 0.52 / Math.max(1, velocity.length());
+        d.vx += velocity.x * inherit;
+        d.vy += velocity.y * inherit;
+        d.vz += velocity.z * inherit;
+      }
       d.rested = false;
       this.debris.push(d);
     }
@@ -169,14 +242,14 @@ export class Fx {
 
   /** Standard explosion recipe; scale ~1 for a small enemy, 3+ for boss parts. */
   explode(pos, scale = 1, opts = {}) {
-    const hot = opts.hot || COLORS.amber;
-    const cool = opts.cool || COLORS.magenta;
+    const hot = opts.hot || INCANDESCENT;
+    const cool = opts.cool || CINDER;
     this.flash(pos, 0.07 * scale, COLORS.white, 0.1 + 0.03 * scale);
     this.fireball(pos, 0.022 * scale, Math.round(4 + scale * 3), hot, cool);
     this.sparks(pos, Math.round(12 + scale * 10), hot, 0.5 + scale * 0.25, { lifeScale: 1 + scale * 0.15 });
-    this.ring(pos, 0.12 * scale, cool, 0.35 + scale * 0.05);
+    this.ring(pos, 0.13 * scale, hot, 0.15 + scale * 0.025, scale >= 2 ? 0.44 : 0.14);
     this.smoke(pos, Math.round(2 + scale * 2), 0.025 * scale);
-    if (opts.chunkColor !== undefined) this.chunks(pos, Math.round(3 + scale * 3), opts.chunkColor, 0.006 * Math.sqrt(scale), 0.4 + scale * 0.1);
+    if (opts.chunkColor !== undefined) this.chunks(pos, Math.round(3 + scale * 3), opts.chunkColor, 0.006 * Math.sqrt(scale), 0.4 + scale * 0.1, opts.velocity);
     this.lightAt(pos, 0.6 + scale * 0.5);
   }
 
@@ -256,11 +329,36 @@ export class Fx {
         } else d.y = ny;
         this._q.setFromAxisAngle(d.axis, d.spin * dt);
         d.q.premultiply(this._q);
+        if (d.smolder && d.life >= d.smolder) {
+          // The second ignition happens on the tumbling panel, even if the
+          // source is already gone. No timers or new draws survive a restart.
+          const burst = d.smolder > 0.18;
+          const size = d.size * (burst ? 5 : 3);
+          this.spawn({ x: d.x, y: d.y, z: d.z, life: burst ? 0.16 : 0.095, size, size1: 0.003,
+            color: burst ? COLORS.white : INCANDESCENT, color1: CINDER, alpha: 0.84, rot: 0 });
+          this.vent(d, _wake.set(d.vx, d.vy, d.vz), d.size * 1.55);
+          d.smolder = burst ? 0 : d.smolder + 0.07;
+        }
       }
       ds[dw++] = d;
     }
     ds.length = dw;
 
+    for (const { pieces, free } of this.panels.values()) {
+      let keep = 0;
+      for (const part of pieces) {
+        part.age += dt;
+        if (part.age >= 0.76) { free.push(part); continue; }
+        const p = part.pos, v = part.vel;
+        const floor = surfaceBelow(surfaces, floorY, p.x, p.y, p.z);
+        v.y -= 1.35 * dt;
+        p.addScaledVector(v, dt);
+        if (p.y < floor) { p.y = floor; v.y = Math.abs(v.y) * 0.3; }
+        part.rot.multiply(this._q.setFromEuler(this._euler.set(5 * dt, 2 * dt, 13 * dt)));
+        pieces[keep++] = part;
+      }
+      pieces.length = keep;
+    }
     this.lightLevel *= Math.exp(-9 * dt);
     this.light.intensity = this.room.reduceFlashes ? 0 : this.lightLevel * 1.2;
   }
@@ -286,13 +384,25 @@ export class Fx {
     }
     s.end();
 
+    for (const { mesh, pieces } of this.panels.values()) {
+      mesh.count = pieces.length;
+      mesh.visible = mesh.count > 0;
+      for (let i = 0; i < pieces.length; i++) {
+        const part = pieces[i];
+        this._s.setScalar(part.size * Math.min(1, (0.76 - part.age) * 4));
+        mesh.setMatrixAt(i, this._m.compose(part.pos, part.rot, this._s));
+      }
+      uploadPrefix(mesh.instanceMatrix, mesh.count * 16);
+    }
+
     const m = this.debrisMesh;
     const n = this.debris.length;
     for (let i = 0; i < n; i++) {
       const d = this.debris[i];
       const fade = Math.min(1, (d.maxLife - d.life) / 0.5);
       this._v.set(d.x, d.y, d.z);
-      this._s.setScalar(d.size * fade);
+      if (d.plate) this._s.set(1.66, 0.54, 1.05).multiplyScalar(d.size * fade);
+      else this._s.setScalar(d.size * fade);
       this._m.compose(this._v, d.q, this._s);
       m.setMatrixAt(i, this._m);
       m.setColorAt(i, d.color);
@@ -308,6 +418,11 @@ export class Fx {
     this.live.length = 0;
     while (this.debris.length) this.freeDebris.push(this.debris.pop());
     this.debrisMesh.count = 0;
+    for (const { mesh, pieces, free } of this.panels.values()) {
+      while (pieces.length) free.push(pieces.pop());
+      mesh.count = 0;
+      mesh.visible = false;
+    }
     this.lightLevel = this.light.intensity = 0;
   }
 }

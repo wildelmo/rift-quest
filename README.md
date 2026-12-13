@@ -94,8 +94,11 @@ detail. Your choices stay on this device.
 
 ### Systems
 
-- **Tiny hitbox.** Only the glowing white core in the cockpit can be hit. Bullets that pass close
+- **Tiny hitbox.** Only the area inside the white cockpit ring can be hit. The cyan arc counts down protection. Bullets that pass close
   to it count as a **graze**, which scores points and gives a haptic tick.
+- **Hit feedback.** A solid hit kicks the hull back and sends sparks out from the contact point.
+  An armor strike gives a lighter metallic sound. Badly damaged fighters lose a wing and
+  trail sparks. Their wreckage is harmless.
 - **Power capsules** drop from every second formation you wipe out and from larger enemies.
   - **P** raises weapon power. At level 2 you add spread shots, at 3 homing seekers, and at 4 the main guns get heavier.
   - **O** adds an *Option* drone that follows your hand's path, up to three.
@@ -125,14 +128,17 @@ detail. Your choices stay on this device.
 ## Art and audio
 
 The ship meshes, hull panels, orbital sky, portal shaders and effects are procedural.
-The launcher uses original key art in `public/rift.webp`. Space Grotesk and Orbitron
+Vite bakes ambient occlusion into the shared hull colors at build time. The headset
+renders each fighter with one hull and one glow mesh. Broken wings share a small
+instance batch per fighter class. The launcher uses original key art in `public/rift.webp`. Space Grotesk and Orbitron
 are bundled locally. See [third-party notices](public/THIRD-PARTY-NOTICES.txt).
 
 The score trades a four-note call between lead synth and bells in **Signal Return**
 and transforms it for **The Gyre**. The tempo rises from 136 to 150 BPM, then to
 160 for **Solar Wake** and 176 for **The Helix**. A worker renders seven
 synchronized stems per track and swaps banks at the stage transition. Wave changes and boss transitions mix them live. Effects use spatial
-equal-power panning, finite echo taps and a shared output limiter.
+equal-power panning, finite echo taps and a shared output limiter. A separate worker
+renders 23 variations across 11 combat cues and reuses the buffers during play.
 
 ## Develop
 
@@ -158,6 +164,10 @@ machine. The same arguments work with `npm run stereo`. The tests check matching
 ship positions, enemies and shots before reporting
 deltas. SwiftShader intervals include software rasterization and scheduling. Measure
 the headset separately.
+
+Use `node tests/e2e/combat.mjs /path/to/old/dist dist` to compare the opening
+fight over 108 simulation ticks. It checks hit locations, score, combat state and
+renderer resource use across three returns to the title screen.
 
 Set `RIFT_SOLAR=1` for the Eclipse Tide and Helix benchmarks in the new build.
 

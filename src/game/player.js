@@ -164,8 +164,8 @@ export class Trail {
   }
 }
 
-// Each shot carries a swept segment for collision. Its projected capsule is a
-// single GPU instance with per-eye depth, luminous core and coloured sheath.
+// The swept collision segment stays independent of the short, tapered wake.
+// Each visible shot costs one quad with per-eye depth along its length.
 export class PlayerShots {
   constructor(parent) {
     this.max = 800;
@@ -182,12 +182,13 @@ export class PlayerShots {
     s.vx = o.vx; s.vy = o.vy; s.vz = o.vz;
     s.dmg = o.dmg ?? 1; s.radius = o.radius ?? 0.008;
     s.kind = o.kind || 'bolt';
+    s.shape = o.shape ?? (s.kind === 'missile' ? SHAPE.SEEKER : SHAPE.STREAK);
     s.pierce = o.pierce || false;
     s.hits = s.pierce ? new Set() : null;
     s.life = o.life ?? 1.5; s.age = 0;
     s.size = o.size ?? 0.007; s.length = o.length ?? 0.05;
     s.color = o.color || COLORS.cyan;
-    s.target = null; s.hitPoint = null; s.dead = false;
+    s.target = null; s.hitPoint = null; s.entry = -1; s.dead = false;
     s.throughAperture = false;
     this.live.push(s);
     return s;
@@ -216,7 +217,12 @@ export class PlayerShots {
         const ns = Math.min(sp + 3 * dt, 2.4);
         const l = Math.hypot(s.vx, s.vy, s.vz) || 1;
         s.vx *= ns / l; s.vy *= ns / l; s.vz *= ns / l;
-        if (Math.random() < 0.7) fx.spawn({ x: s.x, y: s.y, z: s.z, vx: rand(-0.02, 0.02), vy: 0.02, vz: rand(-0.02, 0.02), life: 0.4, size: 0.006, size1: 0.016, color: EXHAUST, shape: SHAPE.SMOKE, additive: 0, alpha: 0.4 });
+        if (Math.random() < 0.7) fx.spawn({
+          x: s.x, y: s.y, z: s.z,
+          vx: s.vx * 0.25 + rand(-0.01, 0.01), vy: s.vy * 0.25, vz: s.vz * 0.25 + rand(-0.01, 0.01),
+          life: 0.16, size: 0.009, size1: 0.003, color: s.color, color1: EXHAUST,
+          shape: SHAPE.GLOW, stretch: 0.12, additive: 0.64, alpha: 0.43,
+        });
       }
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       this.live[w++] = s;
@@ -228,12 +234,12 @@ export class PlayerShots {
     const b = this.sprites;
     b.begin();
     for (const s of this.live) {
-      // Grow from the muzzle, keeping the head at the actual impact point.
-      const len = s.length * (0.35 + 0.65 * Math.min(1, s.age / 0.04));
+      // Grow the wake from launch. Keep the head at the impact point for
+      // the final frame until the next update() recycles the shot.
       const speed = Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz);
-      const stretch = speed ? len * 1.6 / speed : 0;
+      const stretch = speed ? Math.min(s.age, s.length / speed) : 0;
       const c = s.color;
-      b.push(s.x, s.y, s.z, s.size * 5, c[0], c[1], c[2], 1, SHAPE.BOLT, 0, s.vx, s.vy, s.vz, stretch);
+      b.push(s.x, s.y, s.z, s.size * 2.85, c[0], c[1], c[2], 1, s.shape, 0, s.vx, s.vy, s.vz, stretch);
     }
     b.end();
   }
@@ -244,8 +250,8 @@ export class PlayerShots {
   }
 }
 
-// A per-eye, depth-independent hit marker. Its inner disc has the same radius as
-// collision, with a draining cyan arc in place of whole-ship invulnerability flashes.
+// The white reticle traces the collision radius. Its open centre keeps the
+// canopy visible. The outer arc drains during protection, in both eyes.
 function hitMarker() {
   const marker = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
@@ -265,16 +271,21 @@ function hitMarker() {
       void main() {
         float r = length(vP);
         float aa = clamp(0.52 * fwidth(r), 0.035, 0.24);
-        float disc = 1.0 - smoothstep(0.95 - aa, 0.95 + aa, r);
-        float rim = 1.0 - smoothstep(0.19 - aa, 0.19 + aa, abs(r - 1.32));
-        vec3 edge = vec3(1.0, 0.15, 0.34);
+        float ring = 1.0 - smoothstep(0.10 - aa, 0.10 + aa, abs(r - 1.0));
+        float plate = 1.0 - smoothstep(0.28 - aa, 0.28 + aa, abs(r - 1.0));
+        float pin = 1.0 - smoothstep(0.17 - aa, 0.17 + aa, r);
+        float ticks = 1.0 - smoothstep(0.15 - aa, 0.15 + aa, min(abs(vP.x), abs(vP.y)));
+        float rim = 1.0 - smoothstep(0.12 - aa, 0.12 + aa, abs(r - 1.42));
+        vec3 edge = vec3(1.0, 0.29, 0.12);
         if (uProtected > 0.0) {
           float turn = fract(atan(vP.x, vP.y + 0.00001) * 0.159155 + 1.0);
           edge = mix(vec3(0.16, 0.36, 0.52), vec3(0.21, 0.95, 1.0), step(turn, uProtected));
+        } else {
+          rim *= ticks;
         }
-        vec3 col = mix(vec3(0.025, 0.055, 0.11), edge, rim);
-        col = mix(col, vec3(1.0), disc);
-        float alpha = 1.0 - smoothstep(1.56 - aa, 1.56 + aa, r);
+        vec3 col = mix(vec3(0.02, 0.04, 0.08), vec3(1.0), max(pin, ring));
+        col = mix(col, edge, rim);
+        float alpha = max(max(plate, rim), pin);
         gl_FragColor = vec4(col, alpha);
       }`,
   }));
@@ -300,12 +311,15 @@ export class Ship {
     // Shield bubble
     this.shieldMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uAlpha: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uAlpha: { value: 1 },
+        uRipple: { value: 0 }, uSource: { value: new THREE.Vector3() } },
       vertexShader: /* glsl */ `
         varying vec3 vN;
         varying vec3 vV;
         varying vec2 vUv;
+        varying vec3 vShell;
         void main() {
+          vShell = normal;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vN = normalMatrix * normal;
           vV = -mv.xyz;
@@ -315,6 +329,9 @@ export class Ship {
       fragmentShader: /* glsl */ `
         uniform float uTime;
         uniform float uAlpha;
+        uniform float uRipple;
+        uniform vec3 uSource;
+        varying vec3 vShell;
         varying vec3 vN;
         varying vec3 vV;
         varying vec2 vUv;
@@ -334,6 +351,10 @@ export class Ship {
           float sweep = smoothstep(0.72, 1.0, sin(vUv.y * 6.283 - uTime * 2.2));
           float intensity = (fres * 0.86 + cells * (0.16 + 0.24 * sweep)) * uAlpha;
           vec3 col = mix(vec3(0.08, 0.65, 1.0), vec3(0.73, 1.0, 1.0), fres);
+          if (uRipple > 0.0) {
+            float front = abs(length(vShell - uSource) - 2.1 * (1.0 - uRipple));
+            intensity += uRipple * (1.0 - smoothstep(0.02, 0.24, front)) * (0.42 + 0.48 * cells);
+          }
           gl_FragColor = vec4(col * intensity, intensity * 0.42);
         }`,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -380,6 +401,8 @@ export class Ship {
     this.level = 1;
     this.optionCount = 0;
     this.shield = false;
+    this.shieldMat.uniforms.uRipple.value = 0;
+    this.shieldMesh.visible = this.core.visible = false;
     this.bombs = difficulty().bombs;
     this.lives = difficulty().lives;
     this.invuln = 0;
@@ -408,6 +431,15 @@ export class Ship {
   setPose(pos, quat) {
     this.pos.copy(pos);
     this.quat.copy(quat);
+  }
+
+  breakShield(direction) {
+    this.shield = false;
+    const u = this.shieldMat.uniforms;
+    u.uSource.value.copy(direction).normalize()
+      .applyQuaternion(this.quat.clone().multiply(this.shieldMesh.quaternion).invert());
+    u.uRipple.value = 1;
+    this.shieldMesh.visible = true;
   }
 
   _recordHistory() {
@@ -493,11 +525,14 @@ export class Ship {
     // ----- visuals
     this.protectionSpan = this.invuln > 0 ? Math.max(this.protectionSpan, this.invuln) : 0;
     this.core.material.uniforms.uProtected.value = this.protectionSpan ? this.invuln / this.protectionSpan : 0;
-    this.shieldMesh.visible = this.shield;
-    if (this.shield) {
-      this.shieldMesh.rotation.y += dt * 0.6;
-      this.shieldMat.uniforms.uTime.value = this.time;
-      this.shieldMat.uniforms.uAlpha.value = 0.8 + 0.2 * Math.sin(this.time * 6);
+    this.core.visible = this.held;
+    const u = this.shieldMat.uniforms;
+    u.uRipple.value = Math.max(0, u.uRipple.value - dt / 0.19);
+    this.shieldMesh.visible = this.shield || u.uRipple.value > 0;
+    if (this.shieldMesh.visible) {
+      if (this.shield) this.shieldMesh.rotation.y += dt * 0.6;
+      u.uTime.value = this.time;
+      u.uAlpha.value = this.shield ? 0.8 + 0.2 * Math.sin(this.time * 6) : u.uRipple.value * 0.45;
     }
     this.aim.visible = this.held;
     this.aimMat.uniforms.uTime.value = this.time;
@@ -530,10 +565,10 @@ export class Ship {
     }
   }
 
-  _bolt(localX, localY, localZ, dir, dmg, size = 0.0065, color = COLORS.cyan, length = 0.05, pierce = false) {
+  _bolt(localX, localY, localZ, dir, dmg, size = 0.0065, color = COLORS.cyan, length = 0.05, pierce = false, shape = SHAPE.STREAK) {
     _v.set(localX, localY, localZ).applyQuaternion(this.quat).add(this.pos);
     const sp = SHIP.boltSpeed;
-    this.shots.spawn({ x: _v.x, y: _v.y, z: _v.z, vx: dir.x * sp, vy: dir.y * sp, vz: dir.z * sp, dmg, size, color, length, pierce });
+    this.shots.spawn({ x: _v.x, y: _v.y, z: _v.z, vx: dir.x * sp, vy: dir.y * sp, vz: dir.z * sp, dmg, size, color, length, pierce, shape });
   }
 
   _volley(ctx) {
@@ -549,7 +584,7 @@ export class Ship {
     this._bolt(-0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
     this.volleys++;
     if (ctx.lance && this.volleys % 6 === 0) {
-      this._bolt(0, 0, -0.062, dir, 4.5, 0.0105, COLORS.green, 0.28, true);
+      this._bolt(0, 0, -0.062, dir, 4.5, 0.0105, COLORS.green, 0.15, true, SHAPE.LANCE);
       this.fx.ring(this.nosePoint(_v), 0.052, COLORS.green, 0.18);
       this.sfx.play('lance', null, { vol: 0.5 });
     }
@@ -557,7 +592,7 @@ export class Ship {
       const up = _v2.set(0, 1, 0).applyQuaternion(this.quat);
       for (const side of [-1, 1]) {
         const d = _spreadDir.copy(dir).applyAxisAngle(up, side * 0.055);
-        this._bolt(-0.018 * side, -0.004, -0.055, d, 0.8, 0.005, COLORS.amber, 0.09);
+        this._bolt(-0.018 * side, -0.004, -0.055, d, 0.8, 0.005, COLORS.amber, 0.058);
       }
     }
     if (L >= 2) {
@@ -572,15 +607,18 @@ export class Ship {
       const p = this.optionPos(i, _v);
       const od = ctx.aimAssist ? ctx.aimAssist(p, fwd) : fwd;
       this.shots.spawn({ x: p.x, y: p.y, z: p.z, vx: od.x * SHIP.boltSpeed, vy: od.y * SHIP.boltSpeed, vz: od.z * SHIP.boltSpeed, dmg: 0.75, size: 0.0058, length: 0.042, color: COLORS.amber });
-      this.fx.spawn({ x: p.x, y: p.y, z: p.z, life: 0.05, size: 0.02, size1: 0.006, color: COLORS.white, color1: COLORS.amber, shape: SHAPE.STAR, additive: 0.85, rot: Math.random() * 3 });
+      this.fx.spawn({ x: p.x, y: p.y, z: p.z, life: 0.034, size: 0.017, size1: 0.004, color: COLORS.white, color1: COLORS.amber, shape: SHAPE.STAR, additive: 0.78, rot: Math.random() * 3 });
     }
     // muzzle flashes at both cannons + a light recoil tick in the hand
     for (const sx of [-1, 1]) {
       _v.set(0.011 * sx, -0.007, -0.062).applyQuaternion(this.quat).add(this.pos);
-      this.fx.spawn({ x: _v.x, y: _v.y, z: _v.z, life: 0.05, size: 0.022, size1: 0.008, color: COLORS.white, color1: COLORS.cyan, shape: SHAPE.STAR, additive: 0.85, rot: Math.random() * 3 });
+      this.fx.spawn({
+        x: _v.x, y: _v.y, z: _v.z, life: 0.036, size: max ? 0.025 : 0.021, size1: 0.005,
+        color: COLORS.white, color1: col, shape: SHAPE.STAR, additive: 0.78, rot: Math.random() * 0.4 - 0.2,
+      });
     }
     this.sfx.play('shot', null, { vol: 0.32, minGap: 0.055 });
-    if (this.volleys % 2 === 0) ctx.haptic && ctx.haptic(0.12, 12);
+    if (this.volleys % 2 === 1) ctx.haptic?.(0.09, 9);
   }
 
   // Start in six distinct directions before the seekers acquire targets.

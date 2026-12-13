@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { testHull } from './contact.js';
 import { difficulty } from './difficulty.js';
 import { clamp, easeInOutCubic, easeOutBack, inAperture, rand, segmentSphere, torusDistance, TAU } from '../engine/math.js';
 import { gyreCore, gyreEmitter, gyreFins, gyrePod, gyreRing, gyreShell, PALETTE, flareTexture, setFlash } from './models.js';
@@ -64,7 +65,7 @@ class Part {
   testShot(s) {
     if (!this.vulnerable) return null;
     if (this.kind === 'core' && !s.throughAperture) return null;
-    return segmentSphere(s.px, s.py, s.pz, s.x, s.y, s.z, this.pos.x, this.pos.y, this.pos.z, this.radius + s.radius) >= 0 ? 'hit' : null;
+    return testHull(s, this);
   }
 
   damage(dmg, point) {
@@ -72,6 +73,8 @@ class Part {
     const before = this.hp;
     this.hp -= dmg;
     this.flash = 0.05;
+    const hull = this.model?.userData.hull || this.hull;
+    if (hull) setFlash(hull, this.boss.game.room.reduceFlashes ? 0.11 : 0.32);
     this.boss.game.onEnemyDamaged(this, dmg, point);
     if (this.kind !== 'core' && before > this.maxHp * 0.5 && this.hp <= this.maxHp * 0.5 && this.hp > 0) this.boss.onPartCracked(this);
     if (this.hp <= 0) {
@@ -809,8 +812,8 @@ export class Gyre {
       if (p.flash > 0) {
         p.flash -= dt;
         const on = p.flash > 0;
-        const hull = p.model?.userData.hull;
-        if (hull) setFlash(hull, on ? 0.75 : 0);
+        const hull = p.model?.userData.hull || p.hull;
+        if (!on && hull) setFlash(hull, 0);
         if (p.kind === 'core') this.core.scale.multiplyScalar(on ? 1.06 : 1);
       }
     }
