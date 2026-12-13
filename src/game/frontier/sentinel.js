@@ -8,7 +8,7 @@ import { ModelBuilder, setFlash } from '../models.js';
 // Build a layered, bevelled face in the XY plane. Each moving assembly
 // batches its opaque metal and light strips separately.
 const ink = 0x11182b;
-class Foundry extends ModelBuilder {
+export class Foundry extends ModelBuilder {
   constructor([light, trim]) {
     super();
     this.light = light;
@@ -54,9 +54,12 @@ function model(world) {
     hull[name] = body.finish();
   }
   const node = new Foundry(world.tint);
-  node.socket(0.081, world.teeth);
-  node.ring(0.047, 0.009, 0.051, 0xffb52c, true);
-  node.add(new THREE.IcosahedronGeometry(0.042, 1), 0xfffbda, { glow: true, pos: [0, 0, 0.05] });
+  if (world.buildTarget) world.buildTarget(node);
+  else {
+    node.socket(0.081, world.teeth);
+    node.ring(0.047, 0.009, 0.051, 0xffb52c, true);
+    node.add(new THREE.IcosahedronGeometry(0.042, 1), 0xfffbda, { glow: true, pos: [0, 0, 0.05] });
+  }
   const art = { hull, target: node.finish() };
   designs.set(world, art);
   return art;
@@ -86,7 +89,8 @@ class Node {
     const size = this.boss.activePhase.pulse?.(this.boss.time) ?? 1;
     this.object.scale.setScalar(size);
     this.radius = 0.082 * size;
-    this.object.rotation.z = this.boss.age * (this.index % 2 ? -1 : 1);
+    this.object.rotation.z = this.boss.world.targetRoll?.(this.index, this.boss.time, this.boss)
+      ?? this.boss.age * (this.index % 2 ? -1 : 1);
     if (dt > 0) this.vel.addVectors(this.boss.root.position, p).sub(this.pos).divideScalar(dt);
     this.pos.addVectors(this.boss.root.position, p);
     if (this.flash > 0 && (this.flash -= dt) <= 0) setFlash(this.object.userData.hull, 0);
@@ -104,6 +108,7 @@ class Node {
     g.onEnemyDamaged(this, dmg, point);
     if (!this.hp) {
       this.object.visible = this.alive = false;
+      this.boss.world.onBreak?.(this);
       g.onBossPartDestroyed(this);
       if (this.boss.parts.every(p => !p.alive)) this.boss.advance();
     }

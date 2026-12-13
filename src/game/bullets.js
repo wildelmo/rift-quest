@@ -68,6 +68,7 @@ export class EnemyBullets {
     if (!b) return null;
     const k = typeof kind === 'string' ? BULLET[kind] : kind;
     b.alive = true;
+    b.source = opts.source ?? null;
     b.x = x; b.y = y; b.z = z;
     const spd = opts.rawSpeed ? 1 : bulletSpeed();
     b.vx = vx * spd; b.vy = vy * spd; b.vz = vz * spd;
@@ -102,13 +103,23 @@ export class EnemyBullets {
     return count;
   }
 
+  cancelSource(source) {
+    return this._cancel(b => b.source === source, true);
+  }
+
   cancelRadius(x, y, z, r, toStars = true) {
-    let n = 0;
     const r2 = r * r;
+    return this._cancel(b => {
+      const dx = b.x - x, dy = b.y - y, dz = b.z - z;
+      return dx * dx + dy * dy + dz * dz < r2;
+    }, toStars);
+  }
+
+  _cancel(matches, toStars) {
+    let n = 0;
     let w = 0;
     for (const b of this.live) {
-      const dx = b.x - x, dy = b.y - y, dz = b.z - z;
-      if (dx * dx + dy * dy + dz * dz < r2) {
+      if (matches(b)) {
         if (toStars) this._star(b.x, b.y, b.z);
         b.alive = false;
         this.free.push(b);

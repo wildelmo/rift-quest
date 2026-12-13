@@ -112,3 +112,53 @@ test('the beam relay survives a minute unattended and shooting it first stops al
   g.tick();
   assert.ok(objective.done);
 });
+
+test('Glass Tide · cutting one weaver clears only its column, even after bullet pool reuse', () => {
+  const g = rig(frontier[0]);
+  g.scheduler.start(g.world.waves[0].script(g));
+  for (let i = 0; i < 150; i++) g.tick();
+  const [left, middle] = g.enemies;
+  const before = g.bullets.live.filter(b => b.source === left.group.id);
+  const keep = g.bullets.live.filter(b => b.source !== left.group.id);
+  assert.ok(before.length && keep.some(b => b.source === middle.group.id));
+  left.damage(left.hp);
+  assert.deepEqual(g.bullets.live, keep);
+  assert.equal(g.bullets.stars.length, before.length);
+  const stray = g.bullets.spawn(0, 0, -1, 0, 0, 0.3, 'amber', { force: true });
+  assert.ok(before.includes(stray));
+  assert.equal(g.bullets.cancelSource(left.group.id), 0);
+  for (let i = 0; i < 60; i++) g.tick();
+  assert.ok(!g.bullets.live.some(b => b.source === left.group.id));
+});
+
+test('Prism · a broken spine stays down and stops weaving', () => {
+  const g = rig(frontier[0]);
+  const boss = g.boss = g.world.createBoss(g);
+  boss.begin();
+  for (let i = 0; i < 285; i++) g.tick();
+  const spine = boss.parts[1];
+  const owned = () => g.bullets.live.some(b => b.source === spine.object.id);
+  assert.ok(owned());
+  spine.damage(spine.hp);
+  assert.ok(!owned() && g.bullets.count > 0);
+  for (let i = 0; i < 360; i++) g.tick();
+  assert.ok(!owned());
+  assert.ok(boss.shells[2].scale.x < 0.6);
+});
+
+test('Prism · damaging the charging jaw interrupts its aimed burst', () => {
+  for (const interrupt of [false, true]) {
+    const g = rig(frontier[0]);
+    const boss = g.boss = g.world.createBoss(g);
+    let bonus = 0, volley = 0;
+    g.addScore = value => { bonus += value; };
+    g.sfx.play = key => { if (key === 'enemyShot') volley++; };
+    boss.begin(1);
+    for (let i = 0; i < 510; i++) {
+      g.tick();
+      if (interrupt && i === 408) boss.parts[0].damage(60);
+    }
+    assert.equal(bonus, interrupt ? 1500 : 0);
+    assert.equal(volley, interrupt ? 0 : 5);
+  }
+});
