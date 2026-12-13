@@ -1,221 +1,191 @@
 import * as THREE from 'three';
-import { TextPanel, drawText, LabelCache, FONT } from '../engine/text.js';
-import { clamp, easeOutBack, easeOutCubic } from '../engine/math.js';
-
-// All in-headset UI. Panels sit in the arena, slightly tilted toward the player's eyes, and
-// keep a dark backing so they are legible against whatever real wall is behind them.
+import { TextPanel, LabelCache, FONT } from '../engine/text.js';
+import { clamp } from '../engine/math.js';
+import { GUIDE_ANGLE } from './boss.js';
+import { colors as C, consoleFrame, display, label, plate, icon } from './instruments.js';
+import { drawLoadout } from './loadout.js';
 
 const fmt = (n) => Math.floor(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const heading = { font: display, weight: 900 };
+const center = { align: 'center' };
+const right = { align: 'right' };
+const numbers = { font: 'ui-monospace, monospace', spacing: 0 };
+const stageName = g => g.options.drill ? 'DEFLECT' : g.stageIndex ? 'SOLAR WAKE' : 'THE GYRE';
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function pulseStatus(d) {
+  if (d.active) return 'ACTIVE';
+  if (d.ready) return 'READY';
+  return Math.floor(clamp(d.charge, 0, 1) * 100) + '%';
 }
 
-function backing(ctx, w, h, alpha = 0.55, accent = '#33e1ff') {
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, `rgba(6,10,22,${alpha})`);
-  g.addColorStop(1, `rgba(10,4,20,${alpha})`);
-  ctx.fillStyle = g;
-  roundRect(ctx, 4, 4, w - 8, h - 8, Math.min(28, h * 0.2));
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
+function drawPulse(ctx, d, status, x, y, width, wrist = false) {
+  const tint = d.active ? C.light : d.ready ? C.mint : C.amber;
+  const fraction = d.active || d.ready ? 1 : clamp(d.charge, 0, 1);
+  icon(ctx, 'deflect', x + 31, y + 32, 59, tint);
+  if (wrist) {
+    label(ctx, status, x + width - 4, y + 29, 41, tint, { ...right, spacing: 0.07 });
+  } else {
+    label(ctx, 'DEFLECT', x + 75, y + 14, 31, C.text, { fit: width - 74 });
+    label(ctx, status, x + 75, y + 56, 39, tint, { fit: width - 74 });
+  }
+  const barY = y + (wrist ? 62 : 80);
+  ctx.fillStyle = '#2a465c';
+  ctx.fillRect(x, barY, width, 11);
+  ctx.fillStyle = tint;
+  ctx.fillRect(x, barY, width * fraction, 11);
+  ctx.fillStyle = C.ink;
+  for (let i = 1; i < 10; i++) ctx.fillRect(x + i * width / 10 - 2, barY, 4, 11);
 }
 
 export class Hud {
   constructor(game) {
     this.game = game;
-    const arena = game.arena;
     this.root = new THREE.Group();
-    arena.add(this.root);
+    game.arena.add(this.root);
     this.labels = new LabelCache(64);
+    this.desktopCamera = null;
 
-    // --- top strip
-    this.strip = new TextPanel(0.62, 0.075, 1650);
-    this.strip.mesh.position.set(0, -0.3, -0.5);
-    this.root.add(this.strip.mesh);
-    this.stripState = '';
+    // World-locked surfaces in XR. The desktop rig uses the same meshes and
+    // pointer targets, arranged for its narrower field of view.
+    const surface = (width, height, density, renderOrder) => {
+      const p = new TextPanel(width, height, density, { depthTest: false, renderOrder });
+      p.opacity = 0;
+      this.root.add(p.mesh);
+      return p;
+    };
+    this.strip = surface(0.96, 0.104, 1250, 32);
+    this.bossBar = surface(0.78, 0.076, 1250, 32);
+    this.banner = surface(0.82, 0.165, 1250, 33);
+    this.hint = surface(0.7, 0.068, 1250, 34);
+    this.panel = surface(0.75, 0.50, 1440, 35);
+    this.medal = surface(0.75, 0.08, 1250, 35);
+    this.reticle = surface(0.22, 0.22, 1000, 31);
+    this.guide = surface(1, 1, 320, 9);
+    this.guide.material.depthTest = true;
+    this._drawReticle();
+    this.screenPos = new THREE.Vector3();
     this.stripTimer = 0;
-
-    // --- boss bar
-    this.bossBar = new TextPanel(0.8, 0.065, 1300);
-    this.bossBar.mesh.position.set(0, 0.74, -0.98);
-    this.bossBar.opacity = 0;
-    this.root.add(this.bossBar.mesh);
     this.bossShown = 0;
-    this.bossBarState = '';
-
-    // --- banner
-    this.banner = new TextPanel(0.9, 0.3, 1300, { depthTest: false, renderOrder: 40 });
-    this.banner.mesh.position.set(0, 0.17, -0.7);
-    this.banner.opacity = 0;
-    this.root.add(this.banner.mesh);
-    this.bannerT = 0;
-    this.bannerDur = 0;
-    this.bannerStyle = null;
     this.bannerData = null;
-
-    // --- center panel (title / pause / results)
-    this.panel = new TextPanel(0.62, 0.42, 1500, { renderOrder: 35 });
-    this.panel.mesh.position.set(0, 0.16, -0.5);
-    this.panel.opacity = 0;
-    this.root.add(this.panel.mesh);
     this.panelTarget = 0;
     this.panelKind = null;
-
-    // --- small hint label that floats near the ship
-    this.hint = new TextPanel(0.44, 0.05, 1600, { depthTest: false, renderOrder: 41 });
-    this.hint.opacity = 0;
-    this.root.add(this.hint.mesh);
-    this.hintText = '';
-    this.hintT = 0;
     this.hintDur = 0;
 
-    // --- wrist display on the off-hand
-    this.wrist = new TextPanel(0.1, 0.06, 3000, { renderOrder: 36 });
+    this.wrist = new TextPanel(0.122, 0.08, 2600, { renderOrder: 36 });
     this.wrist.opacity = 0;
     game.scene.add(this.wrist.mesh);
-    this.wristState = '';
-
-    // --- popups
     this.popups = [];
     this.popupPool = [];
+    this.layout();
 
-    for (const p of [this.strip, this.bossBar, this.banner, this.panel]) this._tiltToHead(p.mesh);
+    // A first launch can paint before our local fonts have finished loading.
+    document.fonts?.ready.then(() => {
+      if (this.panelTarget) this._drawPanel();
+      if (game.menu?.visible) game.menu._draw();
+      if (game.diffBar?.visible) game.diffBar._draw();
+      this.stripState = this.bossBarState = this.wristState = '';
+    });
   }
 
-  _tiltToHead(mesh) {
-    // face a nominal head position (arena-local)
-    const head = new THREE.Vector3(0, 0.28, 0.42);
-    const world = head.clone();
-    mesh.lookAt(world.applyMatrix4(this.game.arena.matrixWorld));
-    mesh.userData.retilt = true;
+  setDesktopCamera(camera) {
+    this.desktopCamera = camera;
+    this.layout();
   }
 
   retilt() {
-    for (const p of [this.strip, this.bossBar, this.banner, this.panel]) this._tiltToHead(p.mesh);
+    this.layout();
   }
 
-  // ------------------------------------------------------------------ banner
-
-  /** style: 'wave' | 'clear' | 'warning' | 'boss' | 'info' */
-  showBanner(title, subtitle = '', style = 'wave', duration = 2.6) {
-    this.bannerT = 0;
-    this.bannerDur = duration;
-    this.bannerStyle = style;
-    this.bannerData = { title, subtitle };
-    this._drawBanner(0);
-  }
-
-  _drawBanner(t) {
-    const p = this.banner;
-    const { ctx, w, h } = p;
-    const { title, subtitle } = this.bannerData;
-    p.clear();
-    const style = this.bannerStyle;
-    if (style === 'warning') {
-      const flash = Math.floor(t * 3) % 2 === 0;
-      ctx.fillStyle = 'rgba(40,0,6,0.62)';
-      ctx.fillRect(0, h * 0.18, w, h * 0.64);
-      // hazard stripes
-      const off = (t * 120) % 60;
-      for (const y of [h * 0.18, h * 0.76]) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, y, w, h * 0.06);
-        ctx.clip();
-        ctx.fillStyle = flash ? '#ff2340' : '#7a0010';
-        for (let x = -60; x < w + 60; x += 60) {
-          ctx.beginPath();
-          ctx.moveTo(x + off, y);
-          ctx.lineTo(x + 30 + off, y);
-          ctx.lineTo(x + off, y + h * 0.06);
-          ctx.lineTo(x - 30 + off, y + h * 0.06);
-          ctx.fill();
-        }
-        ctx.restore();
+  layout() {
+    const { menu, diffBar, arena } = this.game;
+    const camera = this.desktopCamera;
+    for (const p of [this.strip, this.hint, this.banner, this.bossBar]) p.material.depthTest = !camera;
+    if (!camera) {
+      // Keep the interactive panels roughly 1.1 m from the reference head.
+      // Only the wrist readout moves with a controller.
+      const eye = arena.localToWorld(new THREE.Vector3(0, 0.27, 0.4));
+      const place = (p, x, y, z) => {
+        p.setScreenAligned(false);
+        p.mesh.scale.setScalar(1);
+        p.mesh.position.set(x, y, z);
+        p.mesh.lookAt(eye);
+        p.mesh.updateMatrixWorld();
+      };
+      place(this.medal, -0.09, -0.115, -0.72);
+      place(this.panel, -0.09, 0.22, -0.72);
+      place(this.strip, 0, -0.32, -0.66);
+      place(this.hint, 0, -0.18, -0.66);
+      place(this.bossBar, 0, 0.65, -0.95);
+      place(this.banner, 0, 0.48, -0.92);
+      if (diffBar?.position) place(diffBar.panel, -0.09, diffBar.position[1], -0.72);
+      if (menu?.panel) {
+        if (menu.side) place(menu.panel, 0.58, 0.16, -0.55);
+        else place(menu.panel, 0, 0.16, -0.7);
       }
-      drawText(ctx, title, w / 2, h * 0.44, { fit: w * 0.9, size: 150, color: flash ? '#ffffff' : '#ff6a7a', glow: '#ff0022', spacing: 0.3 });
-      drawText(ctx, subtitle, w / 2, h * 0.67, { fit: w * 0.9, size: 46, color: '#ffd0d6', glow: '#ff2244', spacing: 0.2, italic: false, weight: 700 });
-    } else {
-      const glow = style === 'clear' ? '#ffd23a' : style === 'boss' ? '#ff3d8a' : '#33e1ff';
-      const color = style === 'clear' ? '#fff6d0' : '#ffffff';
-      // slanted backing slab
-      ctx.save();
-      ctx.globalAlpha = 0.6;
-      ctx.fillStyle = '#05060f';
-      ctx.beginPath();
-      ctx.moveTo(w * 0.08, h * 0.22);
-      ctx.lineTo(w * 0.96, h * 0.22);
-      ctx.lineTo(w * 0.92, h * 0.8);
-      ctx.lineTo(w * 0.04, h * 0.8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = glow;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(w * 0.08, h * 0.22);
-      ctx.lineTo(w * 0.96, h * 0.22);
-      ctx.moveTo(w * 0.04, h * 0.8);
-      ctx.lineTo(w * 0.92, h * 0.8);
-      ctx.stroke();
-      ctx.restore();
-      drawText(ctx, title, w / 2, h * 0.45, { fit: w * 0.8, size: 112, color, glow, spacing: 0.12 });
-      if (subtitle) drawText(ctx, subtitle, w / 2, h * 0.67, { fit: w * 0.9, size: 46, color: '#d8f6ff', glow, spacing: 0.25, italic: false, weight: 700 });
+      return;
     }
-    p.commit();
-  }
 
-  // ------------------------------------------------------------------ hint
-
-  showHint(text, duration = 3, pos = null) {
-    this.hintText = text;
-    this.hintT = 0;
-    this.hintDur = duration;
-    this.hintPos = pos;
-    const p = this.hint;
-    p.clear();
-    p.ctx.fillStyle = 'rgba(4,8,18,0.6)';
-    roundRect(p.ctx, 6, 6, p.w - 12, p.h - 12, 20);
-    p.ctx.fill();
-    drawText(p.ctx, text, p.w / 2, p.h / 2 + 2, { fit: p.w - 50, size: 34, italic: false, weight: 800, spacing: 0.12, glow: '#33e1ff' });
-    p.commit();
-  }
-
-  // ------------------------------------------------------------------ popups
-
-  popup(text, pos, color = '#ffffff', glow = '#ff3df0', scale = 1) {
-    let s = this.popupPool.pop();
-    if (!s) {
-      s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
-      s.renderOrder = 42;
+    // Place a plane parallel to the desktop camera. Units are fractions of the
+    // viewport height, with the origin at top centre. No second scene/pass.
+    camera.updateMatrixWorld();
+    const aspect = this.aspect = camera.aspect;
+    const scale = 2 / (this.projectionY = camera.projectionMatrix.elements[5]);
+    const dock = (p, x, y, width) => {
+      p.setScreenAligned(true);
+      const mesh = p.mesh;
+      mesh.position.set(x * scale, (0.5 - y) * scale, -1);
+      mesh.parent.worldToLocal(camera.localToWorld(mesh.position));
+      mesh.parent.getWorldQuaternion(mesh.quaternion).invert().multiply(camera.quaternion);
+      mesh.scale.setScalar(width * scale / mesh.geometry.parameters.width);
+      mesh.updateMatrixWorld();
+    };
+    const narrow = aspect < 1;
+    const gap = 0.108;
+    const leftWidth = narrow ? Math.min(0.52, aspect * 0.92) : Math.min(0.72, aspect * 0.46 - gap);
+    const x = narrow ? 0 : -gap - leftWidth / 2;
+    const top = narrow ? 0.095 : 0.46 - leftWidth * 0.43;
+    const touch = this.game.options.touch;
+    const title = this.panelKind === 'title';
+    const panelY = title || narrow ? top + leftWidth / 3 : 0.46;
+    dock(this.panel, x, panelY, leftWidth);
+    dock(this.medal, x, panelY + leftWidth * 0.4 + 0.01, leftWidth);
+    dock(this.reticle, 0, 0, 0.181);
+    if (diffBar) dock(diffBar.panel, x, top + leftWidth * 0.75 + 0.012, leftWidth);
+    if (menu?.panel) {
+      // Leave the Exit row clear of the ship's initial grab point on pause.
+      if (menu.upgrade) dock(menu.panel, 0, 0.5, Math.min(1.07, aspect * 0.94));
+      else if (!menu.side) dock(menu.panel, 0, 0.47, Math.min(menu.withLoadout ? 0.54 : 0.57, aspect * 0.85));
+      else if (narrow) {
+        // Place options below the idle ship so the entire silhouette stays clickable.
+        const width = Math.min(title ? (touch ? 0.31 : 0.265) : 0.36, aspect * 0.88);
+        dock(menu.panel, 0, title ? (touch ? 0.852 : 0.823) : 0.723, width);
+      } else {
+        const width = Math.min(0.57, leftWidth);
+        const { height, width: base } = menu.panel.mesh.geometry.parameters;
+        dock(menu.panel, leftWidth + gap - width / 2, title ? top + width * height / base / 2 : 0.46, width);
+      }
     }
-    s.material.map = this.labels.get(text, color, glow);
-    s.material.opacity = 1;
-    s.material.needsUpdate = true;
-    s.position.copy(pos);
-    s.userData.t = 0;
-    s.userData.scale = 0.022 * scale;
-    this.root.add(s);
-    this.popups.push(s);
+    // Touch action buttons occupy the bottom edge. Keep the status readouts
+    // clear of the thumb zones in portrait and short landscape viewports.
+    this.paused = this.game.state === 'paused';
+    const touchInset = touch && !this.paused ? Math.max(narrow ? 0.09 : 0.12, 46 / window.innerHeight) : 0;
+    this.stripY = 1 - touchInset - 0.028 - Math.min(0.066, aspect * 0.06);
+    this.hintY = touch ? 0.31 : this.stripY - Math.min(0.117, aspect * 0.11 + 0.02);
+    dock(this.strip, 0, this.stripY, Math.min(1.2, aspect * 0.96));
+    dock(this.bossBar, 0, 0.065, Math.min(0.79, aspect * 0.94));
+    dock(this.banner, 0, 0.19, Math.min(0.69, aspect * 0.9));
+    dock(this.hint, 0, this.hintY, Math.min(0.65, aspect * 0.94));
   }
-
-  // ------------------------------------------------------------------ panels
 
   showPanel(kind, data = {}) {
+    this.medalIndex = -1;
+    this.medalTime = 0;
     this.panelKind = kind;
     this.panelData = data;
     this.panelTarget = 1;
+    this.bannerData = null;
+    this.hintDur = 0;
+    this.layout();
     this._drawPanel();
   }
 
@@ -224,201 +194,405 @@ export class Hud {
   }
 
   _drawPanel() {
-    const p = this.panel;
+    this.panel.clear();
+    if (this.panelKind === 'title') this._drawTitle();
+    else this._drawResults(this.panelKind === 'results');
+    this.panel.commit();
+  }
+
+  _drawTitle() {
+    const { ctx, w, h } = this.panel;
+    const { practice, wave = 0 } = this.game.options;
+    const best = this.panelData.hiScore;
+    const desk = this.desktopCamera;
+    const touch = desk && this.game.options.touch;
+    consoleFrame(ctx, w, h);
+    // Reuse the launcher wordmark paths without another image request.
+    const mark = document.getElementById('rift-mark');
+    if (mark) {
+      ctx.save();
+      ctx.translate(52, 46);
+      ctx.scale(0.94, 0.94);
+      const chrome = ctx.createLinearGradient(0, 0, 0, mark.viewBox.baseVal.height);
+      chrome.addColorStop(0, '#ffffff');
+      chrome.addColorStop(1, '#b1d7ef');
+      ctx.fillStyle = chrome;
+      const group = mark.querySelector('g');
+      for (const transform of group.transform.baseVal) {
+        const { a, b, c, d, e, f } = transform.matrix;
+        ctx.transform(a, b, c, d, e, f);
+      }
+      for (const path of group.querySelectorAll('path')) ctx.fill(new Path2D(path.getAttribute('d')), 'evenodd');
+      ctx.restore();
+    } else label(ctx, 'RIFT', 52, 100, 134, C.light, heading);
+    const stage = this.game.stageIndex ? 'STAGE 02' : 'STAGE 01';
+    const boss = practice && wave >= this.game.waves.length;
+    const phases = this.game.stageIndex ? ['ORBIT', 'NOVA'] : ['CROWN', 'LATTICE', 'HEART'];
+    const entry = boss ? phases[this.game.options.phase || 0] : `WAVE ${wave + 1}`;
+    const mode = this.game.options.drill ? 'PRACTICE / DRILL' : practice ? `PRACTICE / ${entry}` : stage;
+    label(ctx, mode, w - 52, 65, 36, C.amber, { ...right, fit: 459, spacing: 0.1 });
+    const target = boss ? this.game.bossName : stageName(this.game);
+    label(ctx, target, w - 52, 125, 54, C.light, { ...heading, ...right, fit: 465 });
+
+    plate(ctx, 32, 193, w - 64, 170, 22, '#154259');
+    ctx.fillStyle = C.cyan;
+    ctx.fillRect(32, 193, 8, 148);
+    icon(ctx, 'ship', 120, 275, 100);
+    label(ctx, touch ? 'TAP THE SHIP' : desk ? 'CLICK THE SHIP' : 'GRAB THE SHIP', 205, 248, 66, C.light, { ...heading, fit: 808 });
+    label(ctx, touch ? 'Drag to fly and fire' : desk ? 'Move the mouse to fly' : 'Hold the grip to fly with either hand', 205, 316, 43, C.cyan, { fit: 800 });
+
+    const controls = touch ? [
+      ['DRAG', 'Move and fire'], ['LIFT', 'Stop firing'], ['DEFLECT', 'Reflect shots'],
+      ['BOMB', 'Singularity bomb'], ['PAUSE', 'Open menu'],
+    ] : desk ? [
+      ['HOLD CLICK', 'Fire'], ['WHEEL', 'Adjust depth'], ['SHIFT', 'Tap to deflect'],
+      ['SPACE', 'Singularity bomb'], ['ESC', 'Pause or resume'],
+    ] : [
+      ['TRIGGER', 'Hold to fire'], ['OTHER TRIGGER', 'Tap to deflect'], ['A / X', 'Singularity bomb'],
+      ['B / Y', 'Open menu'], ['RELEASE GRIP', 'Pause'],
+    ];
+    controls.forEach(([key, action], i) => {
+      const y = 397 + i * 53;
+      label(ctx, key, 54, y, 40, C.text, { fit: 372, spacing: 0.05 });
+      label(ctx, action, 460, y, 44, C.light, { fit: 556 });
+    });
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(48, 648, w - 96, 3);
+    label(ctx, 'DIFFICULTY', 52, 684, 38, C.cyan, { spacing: 0.12 });
+    const info = practice ? 'Score tracking off' : best ? `BEST  ${fmt(best)}` : touch ? 'Tap to select' : desk ? 'Click to select' : 'Point and pull trigger';
+    label(ctx, info, w - 52, 684, 38, C.text, right);
+  }
+
+  _drawReticle() {
+    // Short sight marks around the idle ship identify the desktop grab target.
+    const { ctx, w } = this.reticle;
+    ctx.save();
+    ctx.translate(w / 2, w / 2);
+    for (let side = 0; side < 2; side++) {
+      ctx.rotate(Math.PI);
+      ctx.beginPath();
+      ctx.arc(0, 0, 95, -0.58, 0.58);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = C.cyan;
+      ctx.stroke();
+      ctx.fillStyle = C.amber;
+      ctx.fillRect(87, -3, 20, 6);
+      ctx.fillStyle = C.cyan;
+      for (let i = -1; i <= 1; i++) ctx.fillRect(i * 13 - 3, 82, 6, i ? 7 : 14);
+    }
+    ctx.restore();
+    this.reticle.commit();
+  }
+
+  _showMedals(dt) {
+    const { newMedals, mods } = this.game;
+    const p = this.medal;
+    const medalCount = newMedals?.length || 0;
+    const count = medalCount + (mods?.length ? 1 : 0);
+    if (!this.panelTarget || this.panelKind === 'title' || !count) {
+      p.opacity = 0;
+      return;
+    }
+    this.medalTime += dt;
+    const index = Math.floor(this.medalTime / 3) % count;
+    p.opacity = this.panel.material.opacity;
+    if (index === this.medalIndex) return;
+    this.medalIndex = index;
     const { ctx, w, h } = p;
-    const d = this.panelData || {};
     p.clear();
-    if (this.panelKind === 'title') {
-      backing(ctx, w, h, 0.5, '#33e1ff');
-      drawText(ctx, 'RIFT', w / 2, h * 0.2, { size: 190, color: '#ffffff', glow: '#ff2d9a', spacing: 0.35 });
-      drawText(ctx, 'MIXED REALITY BULLET HELL  ·  STAGE 1: THE GYRE', w / 2, h * 0.37, { fit: w * 0.9, size: 30, italic: false, weight: 700, color: '#bfefff', glow: '#33e1ff', spacing: 0.12 });
-      drawText(ctx, 'GRAB THE SHIP', w / 2, h * 0.53, { size: 74, color: '#ffffff', glow: '#33e1ff' });
-      const rows = [
-        ['GRIP', 'hold the ship — it moves with your hand'],
-        ['TRIGGER', 'hold to fire — shots go where the nose points'],
-        ['A / X', 'singularity bomb (or off-hand trigger)'],
-        ['B / Y', 'menu: resume, restart, sound, exit'],
-        ['LET GO', 'pause'],
-      ];
-      rows.forEach(([k, v], i) => {
-        const y = h * 0.66 + i * 46;
-        drawText(ctx, k, w * 0.3, y, { size: 30, align: 'right', italic: false, weight: 900, color: '#ffd23a', glow: '#ff9a1a', spacing: 0.1 });
-        drawText(ctx, v, w * 0.33, y, { fit: w * 0.64, size: 30, align: 'left', italic: false, weight: 600, color: '#e8f6ff', glow: null, spacing: 0.02 });
-      });
-      if (d.hiScore) drawText(ctx, `HI-SCORE  ${fmt(d.hiScore)}`, w / 2, h * 0.955, { size: 26, italic: false, weight: 700, color: '#9fe8ff', glow: null, spacing: 0.2 });
-    } else if (this.panelKind === 'pause') {
-      backing(ctx, w, h * 0.5, 0.55, '#ffd23a');
-      drawText(ctx, 'PAUSED', w / 2, h * 0.14, { size: 100, glow: '#ffd23a', spacing: 0.3 });
-      drawText(ctx, 'grab the ship to resume', w / 2, h * 0.3, { size: 40, italic: false, weight: 700, color: '#fff2c4', glow: null, spacing: 0.08 });
-      drawText(ctx, 'thumbstick click: recentre arena  ·  B/Y: menu', w / 2, h * 0.4, { size: 26, italic: false, weight: 600, color: '#cfe8ff', glow: null, spacing: 0.04 });
-    } else if (this.panelKind === 'results' || this.panelKind === 'gameover') {
-      const win = this.panelKind === 'results';
-      backing(ctx, w, h, 0.62, win ? '#ffd23a' : '#ff3d6a');
-      drawText(ctx, win ? 'STAGE CLEAR' : 'GAME OVER', w / 2, h * 0.12, { fit: w * 0.86, size: 110, glow: win ? '#ffd23a' : '#ff2050', spacing: 0.2 });
-      if (win) drawText(ctx, 'THE GYRE HAS FALLEN', w / 2, h * 0.25, { size: 34, italic: false, weight: 800, color: '#fff2c4', glow: '#ff9a1a', spacing: 0.3 });
-      const rows = d.rows || [];
-      rows.forEach(([k, v], i) => {
-        const y = h * 0.33 + i * 46;
-        drawText(ctx, k, w * 0.12, y, { size: 36, align: 'left', italic: false, weight: 700, color: '#cfe8ff', glow: null, spacing: 0.1 });
-        drawText(ctx, v, w * 0.88, y, { size: 40, align: 'right', italic: false, weight: 900, color: '#ffffff', glow: '#33e1ff', spacing: 0.05 });
-      });
-      const y = h * 0.33 + rows.length * 46 + 22;
-      drawText(ctx, `SCORE  ${fmt(d.score || 0)}`, w / 2, y, { size: 64, glow: '#ff2d9a', spacing: 0.08 });
-      if (d.newHigh) drawText(ctx, 'NEW HIGH SCORE!', w / 2, y + 56, { size: 34, color: '#ffe066', glow: '#ff9a1a', spacing: 0.2 });
-      drawText(ctx, d.prompt || 'GRAB THE SHIP TO PLAY AGAIN', w / 2, h * 0.93, { fit: w * 0.9, size: 36, italic: false, weight: 800, color: '#e8f6ff', glow: '#33e1ff', spacing: 0.12 });
+    if (index === medalCount) {
+      consoleFrame(ctx, w, h);
+      drawLoadout(ctx, mods, 18, 7, w - 36, h - 14);
+    } else {
+      consoleFrame(ctx, w, h, C.amber);
+      icon(ctx, 'medal', 62, h / 2, 57, C.amber);
+      const rank = medalCount > 1 ? ` ${index + 1}/${medalCount}` : '';
+      label(ctx, `MEDAL${rank}`, 112, h / 2, 42, C.amber, { fit: 254 });
+      label(ctx, newMedals[index], w - 38, h / 2, 46, C.light, { ...right, fit: 503 });
     }
     p.commit();
   }
 
-  // ------------------------------------------------------------------ status
+  _drawResults(win) {
+    const { ctx, w, h } = this.panel;
+    const { score, newHigh, rows } = this.panelData;
+    const { runBest, options } = this.game;
+    const accent = win ? C.amber : C.warn;
+    consoleFrame(ctx, w, h, accent);
+    icon(ctx, win ? 'medal' : 'alert', 94, 90, 92, accent);
+    const stage = options.drill ? 'PRACTICE' : this.game.stageIndex ? 'STAGE 02' : 'STAGE 01';
+    const outcome = options.drill ? 'DRILL COMPLETE' : win ? (this.game.stageIndex ? 'RUN CLEAR' : 'STAGE CLEAR') : 'GAME OVER';
+    label(ctx, stage + '  /  ' + stageName(this.game), 178, 45, 35, accent, { spacing: 0.1 });
+    label(ctx, outcome, 178, 111, 78, C.light, { ...heading, fit: 840 });
+    plate(ctx, 34, 171, w - 68, 130, 22, '#122f44');
+    label(ctx, fmt(score), 60, 238, 86, C.light, { ...numbers, fit: 495 });
+    const result = options.practice ? 'PRACTICE' : newHigh ? 'NEW BEST' : 'BEST';
+    label(ctx, result, w - 60, 213, 40, accent, { ...right, spacing: 0.09 });
+    const comparison = newHigh ? (runBest ? `+${fmt(score - runBest)}` : 'First record') : fmt(this.game.hiScore);
+    label(ctx, options.practice ? 'Score tracking off' : comparison, w - 60, 263, 39, C.text, right);
+
+    const step = win ? 52 : 90;
+    rows.forEach(([key, value], i) => {
+      const y = (win ? 344 : 380) + i * step;
+      label(ctx, key, 60, y, 39, C.text, { fit: 410 });
+      label(ctx, value, w - 60, y, 43, C.light, { ...right, fit: 515 });
+    });
+    ctx.fillStyle = C.edge;
+    ctx.fillRect(48, 644, w - 96, 3);
+    const prompt = this.desktopCamera ? (options.touch ? 'Tap an option to continue' : 'Click an option to continue') : 'Point at an option and pull the trigger';
+    label(ctx, prompt, w / 2, 680, 36, C.cyan, center);
+  }
+
+  // Paint once per event. Animate the quad rather than uploading a flashing
+  // warning texture every frame. The warning shape stays legible without colour.
+  showBanner(title, subtitle = '', style = 'wave', duration = 2.6) {
+    this.bannerT = 0;
+    this.bannerDur = duration;
+    this.bannerData = title || subtitle;
+    if (!this.bannerData) return;
+    const p = this.banner;
+    const { ctx, w, h } = p;
+    const solar = this.game.stageIndex === 1;
+    const accent = { warning: C.warn, boss: solar ? C.amber : C.pink, clear: C.amber }[style] || C.cyan;
+    const mark = { warning: 'alert', boss: solar ? 'nova' : 'drone', clear: 'check' }[style] || 'wave';
+    p.clear();
+    consoleFrame(ctx, w, h, accent);
+    icon(ctx, mark, 84, h / 2, 92, accent);
+    label(ctx, title, 166, subtitle ? h * 0.37 : h / 2, 79, C.light, { ...heading, fit: w - 215, spacing: 0.045 });
+    if (subtitle) label(ctx, subtitle, 166, h * 0.76, 43, accent, { fit: w - 210 });
+    p.commit();
+  }
+
+  showHint(text, duration = 3) {
+    this.hintT = 0;
+    this.hintDur = duration;
+    if (this.desktopCamera) {
+      const touch = this.game.options.touch;
+      text = text.replace('HOLD TRIGGER TO FIRE', touch ? 'DRAG TO FLY AND FIRE' : 'HOLD LEFT CLICK TO FIRE')
+        .replace('A / X', touch ? 'BOMB' : 'SPACE');
+    }
+    const p = this.hint;
+    const { ctx, w, h } = p;
+    p.clear();
+    const [title, detail] = text.split(/\s+—\s+/);
+    consoleFrame(ctx, w, h);
+    if (detail) {
+      // Split longer upgrade hints into two lines to preserve angular size.
+      label(ctx, title, w / 2, 24, 35, C.cyan, { ...center, fit: w - 80 });
+      label(ctx, detail, w / 2, 61, 35, C.light, { ...center, fit: w - 80 });
+    } else {
+      label(ctx, text, w / 2, h / 2, 41, C.light, { ...center, fit: w - 76 });
+    }
+    p.commit();
+  }
+
+  popup(text, pos, color = '#ffffff', glow = '#ff3df0', scale = 1) {
+    let s = this.popupPool.pop();
+    if (!s) {
+      s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, depthTest: false }));
+      s.renderOrder = 31;
+    }
+    s.material.map = this.labels.get(text, color, glow);
+    s.material.opacity = 1;
+    s.position.copy(pos);
+    s.userData.t = 0;
+    s.userData.scale = 0.022 * scale;
+    this.root.add(s);
+    this.popups.push(s);
+  }
+
 
   _drawStrip() {
     const g = this.game;
     const ship = g.ship;
-    const st = `${Math.floor(g.score)}|${g.hiScore}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${g.waveLabel}`;
+    const deflect = pulseStatus(g.deflector);
+    const chain = g.chain > 0 ? Math.ceil(clamp(g.chainTimer / 1.4, 0, 1) * 7) : 0;
+    const st = `${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${chain}|${g.waveLabel}|${g.options.practice}|${g.stageIndex}|${deflect}`;
     if (st === this.stripState) return;
     this.stripState = st;
     const p = this.strip;
     const { ctx, w, h } = p;
     p.clear();
-    ctx.fillStyle = 'rgba(4,8,18,0.5)';
-    roundRect(ctx, 4, 4, w - 8, h - 8, 26);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(51,225,255,0.45)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    drawText(ctx, 'SCORE', 40, h * 0.3, { size: 22, align: 'left', italic: false, weight: 800, color: '#7fdcff', glow: null, spacing: 0.25 });
-    drawText(ctx, fmt(g.score), 40, h * 0.66, { size: 50, align: 'left', glow: '#33e1ff', spacing: 0.04 });
-    drawText(ctx, `HI ${fmt(Math.max(g.hiScore, g.score))}`, 300, h * 0.3, { size: 22, align: 'left', italic: false, weight: 700, color: '#ffd23a', glow: null, spacing: 0.1 });
-    drawText(ctx, g.waveLabel || '', 300, h * 0.68, { fit: 260, size: 30, align: 'left', italic: false, weight: 800, color: '#e8f6ff', glow: null, spacing: 0.15 });
-    // chain
-    if (g.chainMult > 1) drawText(ctx, `×${g.chainMult}`, w * 0.53, h * 0.52, { size: 60, color: '#ffe066', glow: '#ff7a1a' });
-    // lives
-    const lx = w * 0.62;
-    drawText(ctx, 'SHIPS', lx, h * 0.3, { size: 20, align: 'left', italic: false, weight: 800, color: '#7fdcff', glow: null, spacing: 0.25 });
-    for (let i = 0; i < Math.min(ship.lives, 6); i++) {
-      const x = lx + 12 + i * 30, y = h * 0.66;
-      ctx.fillStyle = '#e9f6ff';
-      ctx.beginPath();
-      ctx.moveTo(x, y - 14); ctx.lineTo(x + 11, y + 10); ctx.lineTo(x, y + 4); ctx.lineTo(x - 11, y + 10);
-      ctx.closePath();
-      ctx.fill();
+    consoleFrame(ctx, w, h);
+    const wave = g.waveLabel || stageName(g);
+    const prefix = g.options.practice ? 'PRACTICE' : g.stageIndex ? 'STAGE 2' : 'STAGE 1';
+    label(ctx, `${prefix} / ${wave}`, 30, 39, 30, C.cyan, { fit: 250 });
+    label(ctx, fmt(g.score), 30, 87, 55, C.light, { ...numbers, fit: 254 });
+    const multColor = chain ? C.amber : C.cool;
+    label(ctx, `×${g.chainMult}`, 353, 56, 54, multColor, center);
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = i < chain ? C.amber : '#284454';
+      ctx.fillRect(298 + i * 16, 90, 12, 9);
     }
-    const bx = w * 0.745;
-    drawText(ctx, 'BOMBS', bx, h * 0.3, { size: 20, align: 'left', italic: false, weight: 800, color: '#ff9af5', glow: null, spacing: 0.25 });
-    for (let i = 0; i < Math.min(ship.bombs, 6); i++) {
-      ctx.fillStyle = '#ff5af0';
+    ctx.fillStyle = C.edge;
+    for (const x of [425, 713, 915]) ctx.fillRect(x, 22, 3, h - 44);
+    label(ctx, 'SHIPS', 498, 37, 33, C.text, center);
+    icon(ctx, 'ship', 470, 83, 49, ship.lives <= 1 ? C.warn : C.cyan);
+    label(ctx, String(ship.lives), 527, 86, 53, C.light, { ...center, fit: 58 });
+    label(ctx, 'BOMBS', 638, 37, 33, C.text, center);
+    icon(ctx, 'bomb', 608, 83, 48, ship.bombs ? C.pink : C.cool);
+    label(ctx, String(ship.bombs), 665, 86, 53, C.light, center);
+    const power = ['', 'TWIN', 'SPREAD', 'SEEKER', 'MAX'][ship.level];
+    label(ctx, power, 738, 41, 36, C.amber, { fit: 158 });
+    label(ctx, `OPT ${ship.optionCount}`, 738, 90, 35, C.light);
+    if (ship.shield) icon(ctx, 'shield', 874, 88, 43);
+    drawPulse(ctx, g.deflector, deflect, 939, 22, 230);
+    p.commit();
+  }
+
+  _placeGuide() {
+    const { boss, ship, state } = this.game;
+    const p = this.guide;
+    if (state !== 'playing' || ship.dead || !boss?.eye?.visible) {
+      p.opacity = 0;
+      return;
+    }
+    // Intersect the moving cone with the player's depth. Aiming at the
+    // distant eye on the screen would put the craft on a different ray.
+    const origin = boss.root.position;
+    const axis = boss.eyeDir;
+    const distance = (ship.pos.z - origin.z) / Math.max(0.01, axis.z);
+    if (distance < 0.25 || distance > 2.5) {
+      p.opacity = 0;
+      return;
+    }
+    p.mesh.position.copy(origin).addScaledVector(axis, distance);
+    p.mesh.scale.setScalar(distance * Math.tan(GUIDE_ANGLE) * 2.5);
+    p.opacity = 0.86;
+    const aligned = boss.inEye(ship.pos);
+    if (aligned === this.guideAligned) return;
+    this.guideAligned = aligned;
+    // Open brackets close into a circle on alignment. The two states are
+    // distinguishable by shape even in monochrome.
+    p.clear();
+    const ctx = p.ctx;
+    ctx.save();
+    ctx.translate(160, 160);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
       ctx.beginPath();
-      ctx.arc(bx + 12 + i * 26, h * 0.66, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
+      const half = aligned ? Math.PI / 4 : 0.37;
+      ctx.arc(0, 0, 128, -half, half);
+      ctx.moveTo(140, -8);
+      ctx.lineTo(aligned ? 148 : 132, 0);
+      ctx.lineTo(140, 8);
+      ctx.strokeStyle = '#051225';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.strokeStyle = aligned ? '#65ffdd' : '#ffe496';
+      ctx.lineWidth = 3.5;
       ctx.stroke();
     }
-    // power pips
-    const px = w * 0.86;
-    drawText(ctx, ['', 'TWIN', 'SPREAD', 'SEEKER', 'MAX'][ship.level], px, h * 0.3, { size: 20, align: 'left', italic: false, weight: 800, color: '#ffb36a', glow: null, spacing: 0.1 });
-    drawText(ctx, `OPT ${ship.optionCount}${ship.shield ? ' ◈' : ''}`, px, h * 0.68, { fit: w - px - 24, size: 22, align: 'left', italic: false, weight: 800, color: '#ffd23a', glow: null, spacing: 0.06 });
+    ctx.restore();
     p.commit();
   }
 
   _drawBossBar() {
-    const g = this.game;
-    const b = g.boss;
-    if (!b) return;
-    const v = clamp(b.barValue, 0, 1);
-    const st = `${Math.round(v * 300)}|${b.phaseIndex}|${b.phase}`;
+    const b = this.game.boss;
+    const solar = this.game.stageIndex === 1;
+    const hp = Math.round(clamp(b.barValue, 0, 1) * 100);
+    const st = `${hp}|${b.phase}|${solar}`;
     if (st === this.bossBarState) return;
     this.bossBarState = st;
     const p = this.bossBar;
     const { ctx, w, h } = p;
     p.clear();
-    ctx.fillStyle = 'rgba(14,2,10,0.6)';
-    roundRect(ctx, 4, 4, w - 8, h - 8, 18);
-    ctx.fill();
-    drawText(ctx, 'THE GYRE', 26, h / 2, { size: 30, align: 'left', color: '#ffd0e4', glow: '#ff2d7a', spacing: 0.2 });
-    const names = ['CROWN', 'LATTICE', 'HEART'];
-    const bx = 250, bw = w - bx - 320, by = h * 0.32, bh = h * 0.36;
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(bx, by, bw, bh);
-    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-    grad.addColorStop(0, '#ff2d7a');
-    grad.addColorStop(1, '#ffa31a');
+    const accent = solar ? C.amber : C.pink;
+    consoleFrame(ctx, w, h, accent);
+    const y = h / 2;
+    const phase = { crown: 'I   CROWN', lattice: 'II   LATTICE', heart: 'III   HEART', orbit: 'I   ORBIT', nova: 'II   NOVA' }[b.phase];
+    label(ctx, this.game.bossName, 34, y, 40, C.light, { ...heading, fit: 232 });
+    label(ctx, phase || (b.phase === 'intro' ? 'INBOUND' : 'SHIFTING'), w - 31, y, 37, accent, { ...right, fit: 220 });
+    const x = 293, length = 399;
+    const grad = ctx.createLinearGradient(x, 0, x + length, 0);
+    grad.addColorStop(0, solar ? '#ff793f' : '#ff4776');
+    grad.addColorStop(1, solar ? '#ffed99' : '#ffb898');
+    ctx.fillStyle = '#493347';
+    ctx.fillRect(x, y - 14, length, 28);
     ctx.fillStyle = grad;
-    ctx.fillRect(bx, by, bw * v, bh);
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx, by, bw, bh);
-    names.forEach((n, i) => {
-      const active = i === b.phaseIndex;
-      const done = i < b.phaseIndex;
-      drawText(ctx, n, w - 255 + i * 92, h / 2, { fit: 86, size: 19, align: 'center', italic: false, weight: 900, color: active ? '#ffffff' : done ? '#6a4050' : '#b08090', glow: active ? '#ff2d7a' : null, spacing: 0.05 });
-    });
+    ctx.fillRect(x, y - 14, length * hp / 100, 28);
+    ctx.fillStyle = C.ink;
+    for (let i = 1; i < 10; i++) ctx.fillRect(x + length * i / 10, y - 14, 4, 28);
     p.commit();
   }
 
   _drawWrist() {
     const g = this.game;
-    const ship = g.ship;
-    const st = `${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${g.chainMult}`;
+    const { lives, bombs } = g.ship;
+    const deflect = pulseStatus(g.deflector);
+    const st = `${Math.floor(g.score)}|${lives}|${bombs}|${g.chainMult}|${deflect}`;
     if (st === this.wristState) return;
     this.wristState = st;
     const p = this.wrist;
     const { ctx, w, h } = p;
     p.clear();
-    backing(ctx, w, h, 0.65, '#33e1ff');
-    drawText(ctx, fmt(g.score), w / 2, h * 0.32, { size: 46, glow: '#33e1ff' });
-    drawText(ctx, `SHIPS ${ship.lives}   BOMBS ${ship.bombs}`, w / 2, h * 0.62, { size: 26, italic: false, weight: 800, color: '#e8f6ff', glow: null, spacing: 0.08 });
-    drawText(ctx, g.chainMult > 1 ? `CHAIN ×${g.chainMult}` : g.waveLabel || '', w / 2, h * 0.84, { size: 22, italic: false, weight: 800, color: '#ffd23a', glow: null, spacing: 0.1 });
+    consoleFrame(ctx, w, h);
+    label(ctx, fmt(g.score), w / 2, 39, 44, C.light, { ...numbers, ...center, fit: w - 40 });
+    icon(ctx, 'ship', 45, 87, 38);
+    label(ctx, String(lives), 73, 89, 37);
+    icon(ctx, 'bomb', 148, 87, 38, C.pink);
+    label(ctx, String(bombs), 176, 89, 37);
+    label(ctx, `×${g.chainMult}`, w - 29, 89, 37, C.amber, right);
+    drawPulse(ctx, g.deflector, deflect, 29, 115, w - 58, true);
     p.commit();
   }
 
   /** wristPose: {position, quaternion} world-space or null */
   update(dt, { showStrip, wristPose }) {
     const g = this.game;
-    // strip
+    const camera = this.desktopCamera;
+    if (camera && (camera.aspect !== this.aspect || camera.projectionMatrix.elements[5] !== this.projectionY ||
+        this.paused !== (g.state === 'paused'))) {
+      this.layout();
+    }
+    const playing = g.state === 'playing';
+    const bossOn = !!(showStrip && g.boss?.root.visible && g.boss.phase !== 'dying');
     this.stripTimer -= dt;
-    if (this.stripTimer <= 0) {
+    // A deflection lasts less than half a second. Reflect the press and
+    // release immediately, then refresh the cooldown at the normal HUD rate.
+    const pulse = g.deflector.active ? 2 : g.deflector.ready ? 1 : 0;
+    if (this.stripTimer <= 0 || pulse !== this.pulse || (showStrip && !this.strip.mesh.visible)) {
+      this.pulse = pulse;
       this.stripTimer = 0.1;
       if (showStrip) this._drawStrip();
-      if (g.boss && this.bossShown > 0.01) this._drawBossBar();
+      if (bossOn) this._drawBossBar();
       if (wristPose) this._drawWrist();
     }
-    this.strip.opacity = showStrip ? 1 : 0;
-    const bossOn = !!(g.boss && g.boss.root.visible && g.boss.phase !== 'dying');
-    this.bossShown += ((bossOn ? 1 : 0) - this.bossShown) * (1 - Math.exp(-4 * dt));
+    this._showMedals(dt);
+    this._placeGuide();
+    this.reticle.opacity = camera && g.state === 'title' ? this.panel.material.opacity : 0;
+    if (this.reticle.mesh.visible) this.reticle.mesh.position.copy(g.ship.pos);
+
+    // The player can fly through the bottom of the desktop viewport. Fade
+    // readouts near the ship rather than hiding its hitbox behind the glass.
+    let hintVisibility = 1, stripVisibility = 1;
+    if (camera && playing) {
+      const pos = this.screenPos.copy(g.ship.pos).applyMatrix4(g.arena.matrixWorld).project(camera);
+      const y = 0.5 - pos.y / 2, x = Math.abs(pos.x * camera.aspect / 2);
+      if (x < 0.68) stripVisibility = clamp((Math.abs(y - this.stripY) - 0.085) / 0.06, 0.1, 1);
+      if (x < 0.4) hintVisibility = clamp((Math.abs(y - this.hintY) - 0.05) / 0.05, 0.1, 1);
+    }
+    this.strip.opacity = showStrip ? stripVisibility : 0;
+    this.bossShown += ((bossOn ? 1 : 0) - this.bossShown) * (1 - Math.exp(-6 * dt));
     this.bossBar.opacity = this.bossShown;
 
-    // banner
-    if (this.bannerData) {
-      this.bannerT += dt;
-      const t = this.bannerT;
-      const D = this.bannerDur;
-      if (this.bannerStyle === 'warning') this._drawBanner(t);
-      const inK = easeOutBack(clamp(t / 0.35, 0, 1));
-      const outK = clamp((D - t) / 0.4, 0, 1);
-      this.banner.mesh.scale.set(0.2 + 0.8 * inK, Math.max(0.01, inK) * (0.6 + 0.4 * outK), 1);
-      this.banner.opacity = Math.min(1, t / 0.12) * outK * (g.state === 'paused' ? 0 : 1);
-      if (t > D) this.bannerData = null;
+    if (this.bannerData && playing) {
+      const t = this.bannerT += dt;
+      const remaining = this.bannerDur - t;
+      this.banner.opacity = Math.min(1, t / 0.15) * clamp(remaining / 0.4, 0, 1);
+      if (remaining <= 0) this.bannerData = null;
     } else this.banner.opacity = 0;
 
-    // panel
-    const cur = this.panel.material.opacity || 0;
-    const next = cur + (this.panelTarget - cur) * (1 - Math.exp(-7 * dt));
-    this.panel.opacity = next < 0.01 && this.panelTarget === 0 ? 0 : next;
-    const k = easeOutCubic(next);
-    this.panel.mesh.scale.setScalar(0.92 + 0.08 * k);
+    const current = this.panel.material.opacity;
+    if (current !== this.panelTarget) {
+      const next = current + (this.panelTarget - current) * (1 - Math.exp(-12 * dt));
+      this.panel.opacity = Math.abs(this.panelTarget - next) < 0.01 ? this.panelTarget : next;
+    }
 
-    // hint near ship
-    if (this.hintDur > 0) {
-      this.hintT += dt;
-      const t = this.hintT;
-      const a = Math.min(1, t / 0.2) * clamp((this.hintDur - t) / 0.4, 0, 1);
-      this.hint.opacity = a;
-      const anchor = this.hintPos || g.ship.pos;
-      this.hint.mesh.position.set(anchor.x, anchor.y + 0.075, anchor.z);
-      this.hint.mesh.lookAt(g.headWorld);
-      if (t > this.hintDur) this.hintDur = 0;
+    if (this.hintDur > 0 && playing) {
+      const t = this.hintT += dt;
+      this.hint.opacity = hintVisibility * Math.min(1, t / 0.2) * clamp((this.hintDur - t) / 0.4, 0, 1);
+      if (t >= this.hintDur) this.hintDur = 0;
     } else this.hint.opacity = 0;
 
     // wrist

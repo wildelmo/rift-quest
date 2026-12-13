@@ -33,12 +33,19 @@ export class XRInput {
     this.headValid = false;
   }
 
+  reset() {
+    this.hands = { left: makeHand(), right: makeHand() };
+    this.sources.left = this.sources.right = null;
+    this.headValid = false;
+  }
+
   poll(frame) {
     const session = this.renderer.xr.getSession();
     const ref = this.renderer.xr.getReferenceSpace();
     const out = { head: null, hands: {} };
     if (!session || !frame || !ref) return out;
     const vp = frame.getViewerPose(ref);
+    this.headValid = !!vp;
     if (vp) {
       const t = vp.transform;
       this.head.position.set(t.position.x, t.position.y, t.position.z);
@@ -88,10 +95,12 @@ export class XRInput {
       if (!gp) continue;
       const act = gp.hapticActuators && gp.hapticActuators[0];
       try {
-        if (act && act.pulse) act.pulse(clamp(intensity, 0, 1), ms);
+        let result;
+        if (act && act.pulse) result = act.pulse(clamp(intensity, 0, 1), ms);
         else if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
-          gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(intensity, 0, 1), weakMagnitude: clamp(intensity, 0, 1) });
+          result = gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(intensity, 0, 1), weakMagnitude: clamp(intensity, 0, 1) });
         }
+        result?.catch?.(() => {}); // controller disconnected or session interrupted
       } catch { /* haptics unsupported */ }
     }
   }
@@ -108,45 +117,78 @@ export class DesktopInput {
     this.getArena = getArena;
     this.hand = makeHand();
     this.ndc = new THREE.Vector2(0, -0.1);
+    this.flightPoint = this.ndc.clone();
     this.depth = 0;
     this.holding = false;
     this.trigger = false;
     this.bombKey = false;
-    this.stickKey = false;
-    this.bKey = false;
+    this.stickKey = this.stickLatch = false;
+    this.bKey = this.bLatch = false;
     this.head = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
     this.raycaster = new THREE.Raycaster();
     this.pointer = { hand: 'mouse', origin: new THREE.Vector3(), quaternion: new THREE.Quaternion(), select: false, hold: false };
     this.menuDown = false; // left button went down while the menu was open and is still held
     this.menuOpen = null;
-    dom.addEventListener('pointermove', (e) => {
+    this.enabled = false;
+    const point = (e) => {
       const r = dom.getBoundingClientRect();
       this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    });
-    dom.addEventListener('pointerdown', (e) => {
+      return r.height;
+    };
+    const fly = (e, height) => {
+      this.flightPoint.copy(this.ndc);
+      // Keep the small hitbox visible above the fingertip. A menu tap
+      // uses the actual contact point and leaves the flight position alone.
+      if (e.pointerType === 'touch') this.flightPoint.y += Math.min(0.21, 112 / height);
+    };
+    const press = (e) => {
+      if (!this.enabled || !e.isPrimary) return;
+      const height = point(e);
       if (e.button === 0) {
-        if (this.menuOpen && this.menuOpen()) { this.menuClick = true; this.menuDown = true; }
-        else if (!this.holding) this.holding = true;
-        else { this.trigger = true; this.triggerLatch = true; }
+        // Use the actual press location, even before the next frame or the first touch.
+        dom.setPointerCapture(e.pointerId);
+        this.raycaster.setFromCamera(this.ndc, camera);
+        if (this.menuOpen?.(this.raycaster)) { this.menuClick = true; this.menuDown = true; }
+        else {
+          fly(e, height);
+          this.holding = true;
+          this.trigger = true;
+          this.triggerLatch = true;
+        }
       }
       if (e.button === 2) { this.bombKey = true; this.bombLatch = true; }
+    };
+    const release = (e) => {
+      if (!e.isPrimary) return;
+      if (e.button === 0 || e.type === 'pointercancel') this.trigger = this.menuDown = false;
+      if (e.button === 2 || e.type === 'pointercancel') this.bombKey = false;
+    };
+    dom.addEventListener('pointerdown', press);
+    dom.addEventListener('pointermove', (e) => {
+      if (!this.enabled || !e.isPrimary) return;
+      const height = point(e);
+      if (!this.menuDown) fly(e, height);
+      // With one mouse button already held, the browser reports another
+      // button's press/release as pointermove. Allow bombing while firing.
+      if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 2)) return;
+      if (e.buttons & (e.button === 0 ? 1 : 2)) press(e);
+      else release(e);
     });
-    dom.addEventListener('pointerup', (e) => {
-      if (e.button === 0) { this.trigger = false; this.menuDown = false; }
-      if (e.button === 2) this.bombKey = false;
-    });
-    // releasing outside the canvas must not leave a menu slider stuck to the cursor
-    window.addEventListener('pointerup', (e) => { if (e.button === 0) this.menuDown = false; });
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', () => { if (this.enabled) this.reset(true); });
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener('wheel', (e) => {
       this.depth = clamp(this.depth + Math.sign(e.deltaY) * 0.03, -0.35, 0.18);
       e.preventDefault();
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
+      if (!this.enabled || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
       if (e.code === 'Space') { this.bombKey = true; this.bombLatch = true; e.preventDefault(); }
-      if (e.code === 'Escape' || e.code === 'KeyP') this.holding = !this.holding;
-      if (e.code === 'KeyB') this.bKey = true;
-      if (e.code === 'KeyR') this.stickKey = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.onDeflect?.();
+      if (e.code === 'Escape' || e.code === 'KeyP') this.onPause?.();
+      if (e.code === 'KeyB') this.bKey = this.bLatch = true;
+      if (e.code === 'KeyR') this.stickKey = this.stickLatch = true;
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'Space') this.bombKey = false;
@@ -156,6 +198,19 @@ export class DesktopInput {
     this._p = new THREE.Vector3();
     this._n = new THREE.Vector3();
     this._plane = new THREE.Plane();
+    this._hit = new THREE.Vector3();
+    this._far = new THREE.Vector3();
+    this._temp = new THREE.Vector3();
+    this._look = new THREE.Matrix4();
+  }
+
+  reset(keepDepth = false) {
+    this.hand = makeHand();
+    this.trigger = this.triggerLatch = this.menuDown = this.menuClick = false;
+    this.bombKey = this.bombLatch = false;
+    this.stickKey = this.stickLatch = this.bKey = this.bLatch = false;
+    this.holding = false;
+    if (!keepDepth) this.depth = 0;
   }
 
   /** nominalHead: where the game believes the player's eyes are (camera is pulled back for the preview). */
@@ -165,25 +220,25 @@ export class DesktopInput {
     this.head.position.copy(nominalHead.position);
     this.head.quaternion.copy(nominalHead.quaternion);
     // ray from camera through cursor, intersect plane of constant arena-z
-    this.raycaster.setFromCamera(this.ndc, this.camera);
-    arena.updateMatrixWorld();
+    this.raycaster.setFromCamera(this.flightPoint, this.camera);
+    arena.updateWorldMatrix(true, false);
     const n = this._n.set(0, 0, 1).transformDirection(arena.matrixWorld);
     const p = this._p.set(0, 0, this.depth).applyMatrix4(arena.matrixWorld);
     this._plane.setFromNormalAndCoplanarPoint(n, p);
-    const hit = new THREE.Vector3();
+    const hit = this._hit;
     if (!this.raycaster.ray.intersectPlane(this._plane, hit)) hit.copy(p);
     // clamp to a sensible arm's-reach box (arena-local)
     arena.worldToLocal(hit);
     hit.x = clamp(hit.x, -0.5, 0.5);
     hit.y = clamp(hit.y, -0.3, 0.38);
     // nose points along the camera ray, toward a far point
-    const far = this.raycaster.ray.at(2.2, new THREE.Vector3());
+    const far = this.raycaster.ray.at(2.2, this._far);
     arena.localToWorld(hit);
-    const m = new THREE.Matrix4().lookAt(hit, far, new THREE.Vector3(0, 1, 0));
+    const m = this._look.lookAt(hit, far, this._temp.set(0, 1, 0));
     h.ray.quaternion.setFromRotationMatrix(m);
     h.grip.quaternion.copy(h.ray.quaternion);
     // grip position = ship position minus the in-hand offset
-    h.grip.position.copy(hit).sub(GRIP_OFFSET.clone().applyQuaternion(h.ray.quaternion));
+    h.grip.position.copy(hit).sub(this._temp.copy(GRIP_OFFSET).applyQuaternion(h.ray.quaternion));
     h.squeeze = this.holding ? 1 : 0;
     // latches make sure a press shorter than one frame still registers
     h.trigger = this.trigger || this.triggerLatch ? 1 : 0;
@@ -191,15 +246,21 @@ export class DesktopInput {
     this.triggerLatch = false;
     this.bombLatch = false;
     // a mouse pointer for the in-game menu
+    if (!this.ndc.equals(this.flightPoint)) this.raycaster.setFromCamera(this.ndc, this.camera);
     this.pointer.origin.copy(this.raycaster.ray.origin);
-    this.pointer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), this.raycaster.ray.direction);
+    this.pointer.quaternion.setFromUnitVectors(this._temp.set(0, 0, -1), this.raycaster.ray.direction);
     this.pointer.select = this.menuClick;
-    this.pointer.hold = this.menuDown && !!(this.menuOpen && this.menuOpen());
+    this.pointer.hold = this.menuDown;
     this.menuClick = false;
     h.b = this.bKey;
     h.stick = this.stickKey;
     h.tracked = true;
     setEdges(h);
+    // A press and release can both arrive between two slow frames. Queue
+    // the edge separately so a second quick tap also works on the next poll.
+    h.edges.b ||= this.bLatch;
+    h.edges.stick ||= this.stickLatch;
+    this.bLatch = this.stickLatch = false;
     return { head: this.head, hands: { right: h }, pointer: this.pointer };
   }
 
@@ -265,8 +326,9 @@ export class BotInput {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 > 0.01) continue;
       near++;
-      const approach = -(dx * b.vx + dy * b.vy + dz * b.vz);
-      if (approach < 0) continue;
+      // ship - bullet points toward us. Only evade a closing trajectory.
+      const approach = dx * b.vx + dy * b.vy + dz * b.vz;
+      if (approach <= 0) continue;
       const w = 0.0006 / (d2 + 0.0004);
       // move perpendicular to the bullet's velocity
       const sp = Math.hypot(b.vx, b.vy, b.vz) || 1;

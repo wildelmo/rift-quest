@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/math.js';
+import { observatory } from './observatory.js';
 
 // The real room: arena placement, detected walls/tables, rifts torn into the walls,
 // a holographic deck under the action, and a dimmer for the boss's arrival.
@@ -15,47 +16,41 @@ uniform float uPulse;
 uniform vec3 uColor;
 uniform vec3 uColor2;
 varying vec2 vUv;
-float hash(float n) { return fract(sin(n) * 43758.5453); }
-float noise1(float x) { float i = floor(x); float f = fract(x); return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f)); }
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r = length(p);
-  float ang = atan(p.y, p.x);
-  float open = uOpen;
-  // ragged, breathing edge
-  float edgeN = noise1(ang * 3.0 + uTime * 0.7) * 0.5 + noise1(ang * 9.0 - uTime * 1.3) * 0.3 + noise1(ang * 23.0 + uTime * 3.0) * 0.2;
-  float R = open * (0.55 + 0.18 * edgeN) * (1.0 + uPulse * 0.08);
-  // cracks radiating into the wall
-  float crackA = 0.0;
-  for (int i = 0; i < 7; i++) {
-    float fi = float(i);
-    float ca = hash(fi * 7.31) * 6.2831;
-    float da = abs(mod(ang - ca + 3.14159 + sin(r * 9.0 + fi) * 0.06, 6.28318) - 3.14159);
-    float len = R + (0.15 + 0.3 * hash(fi * 3.7)) * open;
-    crackA += smoothstep(0.03, 0.0, da * r) * step(r, len) * step(R, r) * (1.0 - (r - R) / max(len - R, 0.001));
-  }
-  vec3 col = vec3(0.0);
-  float a = 0.0;
-  if (r < R) {
-    // the void: deep, swirling, with faint stars
-    float sw = sin(ang * 3.0 + r * 18.0 - uTime * 2.5) * 0.5 + 0.5;
-    float sw2 = sin(ang * 5.0 - r * 26.0 + uTime * 1.7) * 0.5 + 0.5;
-    float depth = r / max(R, 0.001);
-    col = mix(vec3(0.0), uColor2 * 0.35, sw * depth * depth);
-    col += uColor * 0.25 * sw2 * depth * depth * depth;
-    float st = step(0.985, hash(floor(p.x * 60.0) * 13.1 + floor(p.y * 60.0) * 71.7 + floor(uTime * 2.0)));
-    col += vec3(st) * (1.0 - depth) * 0.8;
-    a = 0.96;
-    float rim = smoothstep(R - 0.09, R, r);
-    col = mix(col, uColor * 1.4 + vec3(0.3), rim);
-  } else {
-    float glow = exp(-(r - R) * 28.0) * open;
-    col = (uColor * 1.2 + vec3(0.2)) * glow;
-    a = glow * 0.85;
-  }
-  col += mix(uColor, vec3(1.0), 0.4) * crackA;
-  a = max(a, crackA * 0.9);
-  gl_FragColor = vec4(col * a, a);
+  float theta = atan(p.y, p.x);
+  float pixel = max(fwidth(r), 0.004);
+  // Integer angular harmonics keep the two ends of the polar map joined.
+  float turn = theta * 3.0 + uTime * 0.8;
+  float eddy = sin(turn) + 0.48 * sin(11.0 * theta - uTime + sin(7.0 * theta));
+  float rip = abs(fract(theta * 1.1140846 + eddy * 0.052) - 0.5); // seven fissures
+  float edge = 0.628 + eddy * 0.036 + 0.012 * sin(theta * 34.0 + uTime * 2.0)
+             + uPulse * 0.036 - rip * 0.06;
+  float d = r - edge;
+  float depth = clamp(r / edge, 0.0, 1.0);
+  float voidMask = 1.0 - smoothstep(-pixel, pixel, d);
+
+  // The spiral tightens towards the throat. A second band turns against
+  // the flow, with the quietest values at the centre where enemies appear.
+  float swirl = turn * 2.0 - depth * 16.0 + eddy;
+  float bands = 0.5 + 0.5 * sin(swirl);
+  float wake = 0.5 + 0.5 * sin(theta * 3.0 + depth * 36.0 - uTime * 1.6);
+  vec3 fog = mix(uColor2 * 0.44, uColor * 0.6, bands);
+  vec3 color = vec3(0.013, 0.004, 0.041) + fog * depth * depth * (0.42 + 0.52 * wake + 0.28 * bands);
+
+  float split = abs(rip + sin(d * 35.0 + eddy * 10.0) * 0.021);
+  float crack = (1.0 - smoothstep(0.002, 0.014 + pixel, split)) * (1.0 - smoothstep(0.0, 0.26, d));
+  float rim = 1.0 - smoothstep(0.006, 0.029 + pixel, abs(d));
+  float halo = 1.0 / (1.0 + 330.0 * d * d);
+  float outer = max(crack, halo);
+  color = mix(uColor * (0.7 + 0.27 * outer), color, voidMask);
+  color += (uColor * 0.7 + vec3(0.12)) * halo;
+  color += vec3(0.57, 0.48, 0.39) * (rim + crack * 0.34 * (1.0 - voidMask));
+
+  float alpha = mix(outer, 0.98, voidMask) * smoothstep(0.0, 0.24, uOpen);
+  alpha *= 1.0 - smoothstep(0.86, 1.0, r);
+  gl_FragColor = vec4(color * alpha, alpha);
 }
 `;
 
@@ -110,6 +105,8 @@ export class Rift {
     this.mat.uniforms.uTime.value += dt;
     this.mat.uniforms.uOpen.value = this.open;
     this.mat.uniforms.uPulse.value = this.pulse;
+    // Shrink the actual quad too, so closing a large rift costs fewer pixels.
+    this.mesh.scale.setScalar(this.open);
     this.mesh.visible = this.open > 0.003;
   }
 }
@@ -150,12 +147,29 @@ export class Room {
       const boss = name === 'boss';
       this.rifts[name] = new Rift(this.arena, s.radius * 1.6, boss ? [1, 0.12, 0.35] : [1, 0.2, 0.62], boss ? [1, 0.45, 0.1] : [0.3, 0.6, 1]);
     }
+    this.riftList = Object.values(this.rifts);
+    this.solar = false;
     this._buildDeck();
     this._buildDimmer();
     this.dim = 0;
     this.dimTarget = 0;
     this.flash = 0;
+    this.reduceFlashes = false;
     this.headLocal = new THREE.Vector3(0, 0.28, 0.4);
+  }
+
+  /** Accent real or simulated walls without changing tracked geometry. */
+  setSolar(active) {
+    if (this.solar === active) return;
+    this.solar = active;
+    for (const [name, rift] of Object.entries(this.rifts)) {
+      const boss = name === 'boss';
+      const { uColor, uColor2 } = rift.mat.uniforms;
+      uColor.value.fromArray(active ? [1, 0.49, 0.07] : boss ? [1, 0.12, 0.35] : [1, 0.2, 0.62]);
+      uColor2.value.fromArray(active ? [0.49, 0.18, 1] : boss ? [1, 0.45, 0.1] : [0.3, 0.6, 1]);
+    }
+    this.deck.material.uniforms.uTint.value.fromArray(active ? [1, 0.56, 0.17] : [0.15, 0.78, 1]);
+    this.dropLine.material.color.setHex(active ? 0xffc455 : 0x66e6ff);
   }
 
   /** Place the arena: origin at the comfortable hand position in front of the player. */
@@ -262,24 +276,32 @@ export class Room {
     // ship's drop-line, without hiding the real room.
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uShip: { value: new THREE.Vector2(0, 0) } },
+      uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uShip: { value: new THREE.Vector2(0, 0) }, uTint: { value: new THREE.Vector3(0.15, 0.78, 1) } },
       vertexShader: riftVert,
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform float uAlpha; uniform vec2 uShip;
+        uniform float uTime; uniform float uAlpha; uniform vec2 uShip; uniform vec3 uTint;
         varying vec2 vUv;
         void main() {
           vec2 p = (vUv - 0.5) * 2.0;
           float r = length(p);
-          vec2 g = abs(fract(p * 7.0) - 0.5);
-          float grid = smoothstep(0.035, 0.0, min(g.x, g.y));
-          float ring = smoothstep(0.012, 0.0, abs(r - 0.98)) + smoothstep(0.008, 0.0, abs(r - 0.6)) * 0.5;
-          float sweep = smoothstep(0.08, 0.0, abs(fract(r * 1.0 - uTime * 0.25) - 0.5) - 0.42);
-          float fade = smoothstep(1.0, 0.55, r);
+          float pixel = max(fwidth(r), 0.001);
+          float radius = 1.0 - smoothstep(0.96 - pixel, 1.0, r);
+          vec2 grid = abs(fract(p * 7.0 + 0.5) - 0.5);
+          float lines = 1.0 - smoothstep(0.0, max(0.033, 7.0 * pixel), min(grid.x, grid.y));
+          lines *= min(1.0, 0.006 / pixel);
+          float rim = 1.0 - smoothstep(0.002, 0.006 + pixel, abs(r - 0.96));
+          float inner = 1.0 - smoothstep(0.0, 0.004 + pixel, abs(r - 0.6));
+          float ticks = 1.0 - smoothstep(0.009, 0.021 + pixel, abs(r - 0.91));
+          float axis = min(abs(p.x), abs(p.y));
+          ticks *= 1.0 - smoothstep(0.0, 0.08 + pixel * 10.0, abs(fract(axis * 10.0 + 0.5) - 0.5));
+          float sweep = 1.0 - smoothstep(0.0, 0.26, abs(fract(r - uTime * 0.22) - 0.5));
           float d = length(p - uShip);
-          float spot = smoothstep(0.08, 0.0, d) + smoothstep(0.012, 0.0, abs(d - 0.1)) * 0.8;
-          float a = (grid * 0.12 * fade + ring * 0.3 + sweep * 0.06 * fade + spot * 0.45) * uAlpha;
-          vec3 col = mix(vec3(0.25, 0.85, 1.0), vec3(1.0), spot * 0.5);
-          gl_FragColor = vec4(col * a, a * 0.6);
+          float spot = 1.0 - smoothstep(0.01, 0.072, d);
+          spot += 1.0 - smoothstep(0.002, 0.008 + pixel, abs(d - 0.085));
+          float base = radius * (0.018 + lines * 0.086 + inner * 0.11 + sweep * 0.031);
+          float a = (base + rim * 0.27 + ticks * 0.28 + spot * 0.48) * uAlpha;
+          vec3 col = mix(uTint, vec3(0.84, 1.0, 1.0), spot);
+          gl_FragColor = vec4(col * a, a * 0.84);
         }`,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
@@ -297,13 +319,14 @@ export class Room {
   }
 
   _buildDimmer() {
+    // Solid per-eye tint only. Camera-centred boxes cover both eyes, 12 triangles each.
     const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false });
-    this.dimmer = new THREE.Mesh(new THREE.SphereGeometry(7, 24, 16), mat);
+    this.dimmer = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 14), mat);
     this.dimmer.renderOrder = -10;
     this.dimmer.visible = false;
     this.arena.add(this.dimmer);
     const fmat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, depthTest: false });
-    this.flasher = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), fmat);
+    this.flasher = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), fmat);
     this.flasher.renderOrder = 100;
     this.flasher.visible = false;
     this.arena.add(this.flasher);
@@ -311,15 +334,16 @@ export class Room {
 
   /** Brief full-view flash (for the boss kill, bombs). */
   flashView(amount, color = 0xffffff) {
+    if (this.reduceFlashes) return;
     this.flash = Math.max(this.flash, amount);
     this.flasher.material.color.set(color);
   }
 
   update(dt, shipLocal, showDeck) {
-    for (const r of Object.values(this.rifts)) r.update(dt);
+    for (const r of this.riftList) r.update(dt);
     this.deckAlpha += ((showDeck ? 1 : 0) - this.deckAlpha) * (1 - Math.exp(-3 * dt));
     const u = this.deck.material.uniforms;
-    u.uTime.value += dt;
+    if (!this.reduceFlashes) u.uTime.value += dt;
     u.uAlpha.value = this.deckAlpha;
     this.deck.visible = this.deckAlpha > 0.01;
     if (shipLocal) {
@@ -336,43 +360,18 @@ export class Room {
     this.dimmer.visible = this.dim > 0.005;
     this.dimmer.position.copy(this.headLocal);
 
-    this.flash *= Math.exp(-5 * dt);
+    this.flash = this.reduceFlashes ? 0 : this.flash * Math.exp(-5 * dt);
     this.flasher.material.opacity = clamp(this.flash, 0, 1) * 0.85;
     this.flasher.visible = this.flash > 0.01;
     this.flasher.position.copy(this.headLocal);
   }
 }
 
-/** A stand-in room for desktop preview / VR fallback: grid walls plus fake detected planes. */
+/** A stand-in room for desktop preview / VR fallback, plus matching surface data. */
 export function buildFakeRoom(scene) {
-  const group = new THREE.Group();
   const W = 4.4, D = 5.2, H = 2.6;
   const cz = -1.2; // room centre z (player stands near z=0 facing -Z)
-  const mat = new THREE.MeshStandardMaterial({ color: 0x8e8778, roughness: 0.95, metalness: 0 });
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.85 });
-  const add = (geo, m, pos, rot) => {
-    const mesh = new THREE.Mesh(geo, m);
-    mesh.position.set(...pos);
-    if (rot) mesh.rotation.set(...rot);
-    group.add(mesh);
-    return mesh;
-  };
-  add(new THREE.PlaneGeometry(W, D), floorMat, [0, 0, cz], [-Math.PI / 2, 0, 0]);
-  add(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0xbdb7aa, roughness: 1 }), [0, H, cz], [Math.PI / 2, 0, 0]);
-  add(new THREE.PlaneGeometry(W, H), mat, [0, H / 2, cz - D / 2], [0, 0, 0]);
-  add(new THREE.PlaneGeometry(D, H), mat, [-W / 2, H / 2, cz], [0, Math.PI / 2, 0]);
-  add(new THREE.PlaneGeometry(D, H), mat, [W / 2, H / 2, cz], [0, -Math.PI / 2, 0]);
-  add(new THREE.PlaneGeometry(W, H), mat, [0, H / 2, cz + D / 2], [0, Math.PI, 0]);
-  // furniture: a sofa-ish block, a table, a window, a lamp
-  const sofa = new THREE.MeshStandardMaterial({ color: 0x3d5566, roughness: 0.9 });
-  add(new THREE.BoxGeometry(1.9, 0.45, 0.8), sofa, [-0.6, 0.225, cz - D / 2 + 0.5]);
-  add(new THREE.BoxGeometry(1.9, 0.5, 0.2), sofa, [-0.6, 0.65, cz - D / 2 + 0.15]);
-  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6142, roughness: 0.6 });
-  add(new THREE.BoxGeometry(1.0, 0.04, 0.55), wood, [0.9, 0.46, -1.0]);
-  for (const [x, z] of [[0.45, -1.22], [1.35, -1.22], [0.45, -0.78], [1.35, -0.78]]) add(new THREE.BoxGeometry(0.04, 0.44, 0.04), wood, [x, 0.22, z]);
-  add(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ color: 0xcfe6ff }), [1.0, 1.5, cz - D / 2 + 0.01]);
-  add(new THREE.CylinderGeometry(0.02, 0.02, 1.5, 8), new THREE.MeshStandardMaterial({ color: 0x222222 }), [-1.9, 0.75, -2.6]);
-  add(new THREE.SphereGeometry(0.16, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfff1d0 }), [-1.9, 1.55, -2.6]);
+  const group = observatory(W, D, H, cz);
   scene.add(group);
 
   // Fake detected planes (world space). Plane local: normal +Y, polygon in XZ.
@@ -386,5 +385,5 @@ export function buildFakeRoom(scene) {
   mk([W / 2, H / 2, cz], Math.PI / 2, -Math.PI / 2, D, H, 'vertical', 'wall');
   mk([0, H, cz], Math.PI, 0, W, D, 'horizontal', 'ceiling');
   mk([0.9, 0.48, -1.0], 0, 0, 1.0, 0.55, 'horizontal', 'table');
-  return { group, planes };
+  return { group, planes, setSolar: group.setSolar };
 }

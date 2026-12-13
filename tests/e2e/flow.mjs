@@ -42,11 +42,15 @@ try {
   await page.screenshot({ path: `${out}/flow-2-paused.png` });
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__rift.game.state === 'playing', null, { timeout: 5000 });
-  // bomb
+  // Right click while firing must still deploy a bomb, even if the entire
+  // click happens between frames.
   const bombsBefore = await page.evaluate(() => window.__rift.game.ship.bombs);
-  await page.keyboard.down('Space');
-  await page.waitForTimeout(300);
-  await page.keyboard.up('Space');
+  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.waitForFunction(() => window.__rift.game.stats.bombsUsed === 1 && window.__rift.game.ship.firingNow);
+  await page.mouse.up();
+  await page.waitForFunction(() => !window.__rift.game.ship.firingNow);
   assert.equal(await page.evaluate(() => window.__rift.game.ship.bombs), bombsBefore - 1, 'bomb used');
   // lose every ship
   for (let i = 0; i < 3; i++) {
@@ -72,9 +76,7 @@ try {
   assert.equal(after.wave, 1, 'continue resumes the same wave');
   assert.equal(after.lives, 3);
   // B opens the pause menu while holding the ship; EXIT GAME returns to the start screen
-  await page.keyboard.down('KeyB');
-  await page.waitForTimeout(400);
-  await page.keyboard.up('KeyB');
+  await page.keyboard.press('KeyB');
   await page.waitForFunction(() => window.__rift.game.state === 'paused' && window.__rift.game.menu.visible, null, { timeout: 5000 });
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${out}/flow-4-menu.png` });

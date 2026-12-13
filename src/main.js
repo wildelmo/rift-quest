@@ -6,24 +6,45 @@ import { Game } from './game/game.js';
 import { XRInput, DesktopInput, BotInput } from './input/input.js';
 import { seedRandom } from './engine/math.js';
 import * as models from './game/models.js';
-import './style.css';
+import { setupLauncher } from './launcher.js';
+import { configureDisplay, displaySettings, FlightTimings, FrameBudget } from './engine/display.js';
 
 const params = new URLSearchParams(location.search);
+const stageIndex = params.get('stage') === '2' ? 1 : 0;
+const bossWave = stageIndex ? 3 : 4;
 const options = {
+  stageIndex,
   bot: params.has('bot'),
   god: params.has('god'),
-  speed: Number(params.get('speed') || 1),
-  wave: params.has('boss') ? 4 : Number(params.get('wave') || 1) - 1,
+  speed: Math.max(0.1, Math.min(8, Number(params.get('speed')) || 1)),
+  wave: params.has('boss') ? bossWave : Number(params.get('wave') || 1) - 1,
   autostart: params.has('autostart') || params.has('bot'),
   mute: params.has('mute'),
-  substeps: Number(params.get('substeps') || 0),
+  substeps: Math.max(0, Math.min(1200, Math.trunc(Number(params.get('substeps'))) || 0)),
 };
+const settings = displaySettings();
+const timings = new FlightTimings();
+const startWave = Math.max(0, Math.min(bossWave, Math.trunc(options.wave) || 0));
+options.wave = startWave;
+options.practice = !!stageIndex || params.has('boss') || params.has('wave');
 if (params.has('seed')) seedRandom(Number(params.get('seed')));
 
 // ------------------------------------------------------------------ renderer & scene
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('capture') });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+function createRenderer() {
+  try {
+    return new THREE.WebGLRenderer({
+      antialias: true, alpha: true, powerPreference: 'high-performance',
+      preserveDrawingBuffer: params.has('capture'),
+    });
+  } catch (error) {
+    document.getElementById('xr-status').textContent =
+      'RIFT requires WebGL 2. Enable hardware acceleration or try another browser.';
+    throw error;
+  }
+}
+const renderer = createRenderer();
+configureDisplay(renderer, settings, false);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -36,7 +57,10 @@ document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const studio = new RoomEnvironment();
+scene.environment = pmrem.fromScene(studio, 0.04).texture;
+studio.dispose();
+pmrem.dispose();
 scene.environmentIntensity = 0.9;
 
 scene.add(new THREE.HemisphereLight(0xe6efff, 0x3a3028, 1.4));
@@ -52,6 +76,7 @@ camera.position.set(0, 1.55, 0.3);
 scene.add(camera);
 
 const room = new Room(scene);
+room.reduceFlashes = settings.reduce;
 const audio = new AudioEngine();
 
 // Where the game believes the player's eyes are when not in XR (the preview camera sits behind).
@@ -68,33 +93,51 @@ const inputProxy = {
 };
 room.placeFromHead(nominalHead.position, nominalHead.quaternion);
 game = new Game({ scene, room, audio, input: inputProxy, options });
-desktopInput.menuOpen = () => (game.menu.visible && game.menu.hover >= 0) || (game.diffBar.visible && game.diffBar.hover >= 0); // clicks go to the menu only when over a button
+desktopInput.menuOpen = (ray) => [game.menu, game.diffBar].some(panel =>
+  panel.visible && ray.intersectObject(panel.panel.mesh, false).length > 0
+);
 game.onExit = () => exitGame();
+desktopInput.onDeflect = () => game.deflector.activate();
+desktopInput.onPause = () => {
+  if (game.state === 'playing') {
+    desktopInput.reset(true);
+    game._release();
+  } else if (game.state === 'paused') {
+    desktopInput.requestHold();
+    game._grab('right');
+  }
+};
 
 // ------------------------------------------------------------------ audio lifecycle
 // A WebXR page keeps running after you leave the headset view, so every way out of the game
 // must silence it: the in-game Exit button, the Quest system menu ending the session, or the
 // browser tab being hidden.
 function silence() {
-  audio.music.stop();
+  audio.stop();
   if (audio.ctx && audio.ctx.state === 'running') audio.ctx.suspend().catch(() => {});
 }
 async function wakeAudio() {
   if (options.mute) return;
   await audio.start().catch(() => {});
   game.applyAudioSettings();
-  audio.music.play('stage', 'title');
+  audio.music.play(options.stageIndex ? 'solar' : 'stage', 'title');
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) silence();
-  else if (mode !== 'menu' && audio.ctx) audio.ctx.resume().catch(() => {});
+  if (document.hidden) {
+    if (mode === 'desktop') desktopInput.reset(true);
+    if (!options.bot && game.state === 'playing') game._release();
+    audio.ctx?.suspend().catch(() => {});
+  } else if (mode !== 'menu' && (mode === 'desktop' || renderer.xr.getSession()?.visibilityState === 'visible')) {
+    lastTime = null;
+    audio.ctx?.resume().catch(() => {});
+  }
 });
-window.addEventListener('pagehide', silence);
+window.addEventListener('pagehide', (event) => { if (!event.persisted) silence(); });
 
 async function exitGame() {
-  silence();
   const session = renderer.xr.getSession();
   if (session) {
+    silence();
     try { await session.end(); } catch { /* already ending */ }
   } else {
     // desktop preview: back to the start screen
@@ -102,16 +145,19 @@ async function exitGame() {
   }
 }
 
-function backToMenu(message) {
+function backToMenu() {
   silence();
+  if (mode === 'ar') room.setPlanes([]); // release the ended session's XRSpace references
   mode = 'menu';
   input = desktopInput;
-  desktopInput.holding = false;
+  desktopInput.enabled = false;
+  desktopInput.reset();
+  game.hud.setDesktopCamera(null);
+  syncLauncher();
   ui.overlay.classList.remove('hidden');
-  ui.hudHelp.classList.add('hidden');
-  if (message) ui.status.textContent = message;
-  game.heldHand = null;
-  game.ship.held = false;
+  ui.hudHelp.hidden = true;
+  ui.touch.hidden = true;
+  ui.overlay.querySelector('#actions button:not([hidden])').focus({ preventScroll: true });
   room.placeFromHead(nominalHead.position, nominalHead.quaternion);
   if (fakeRoom) {
     fakeRoom.group.visible = true;
@@ -120,16 +166,19 @@ function backToMenu(message) {
   }
   game.hud.retilt();
   game.toTitle();
+  renderer.setAnimationLoop(null);
 }
 
 // The stand-in room renders as its own background pass, then depth is cleared, so virtual
 // content always draws over it - exactly how passthrough behaves on the headset.
 const roomScene = new THREE.Scene();
-roomScene.add(new THREE.HemisphereLight(0xe6efff, 0x3a3028, 1.3));
-const roomKey = new THREE.DirectionalLight(0xfff4e0, 1.6);
-roomKey.position.set(-1.5, 3, 1.5);
-roomScene.add(roomKey);
 let fakeRoom = null;
+game.onStageChange = index => {
+  if (fakeRoom?.group.visible) fakeRoom.setSolar(!!index);
+};
+game.prepareNextStage = () => {
+  if (fakeRoom?.group.visible) fakeRoom.group.prepareSolar();
+};
 function ensureFakeRoom() {
   if (fakeRoom) return;
   fakeRoom = buildFakeRoom(roomScene);
@@ -137,11 +186,18 @@ function ensureFakeRoom() {
   room.layoutRifts();
 }
 
+// Keep both sides of the outer ring reachable even on narrow phone displays.
+function updateDesktopLens() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  const fit = THREE.MathUtils.radToDeg(2 * Math.atan(0.42 / camera.aspect));
+  camera.fov = params.has('eyecam') ? 90 : THREE.MathUtils.clamp(fit, 68, 102);
+  camera.updateProjectionMatrix();
+}
+
 function placeDesktopCamera() {
+  updateDesktopLens();
   if (params.has('eyecam')) {
     // approximate what the headset sees: eyes at the nominal head, wide FOV
-    camera.fov = 90;
-    camera.updateProjectionMatrix();
     camera.position.copy(nominalHead.position);
     camera.lookAt(0, nominalHead.position.y - 0.3, -1.0);
     return;
@@ -155,22 +211,37 @@ function placeDesktopCamera() {
 
 const ui = {
   overlay: document.getElementById('overlay'),
-  ar: document.getElementById('btn-ar'),
-  vr: document.getElementById('btn-vr'),
-  desk: document.getElementById('btn-desktop'),
-  status: document.getElementById('xr-status'),
   hudHelp: document.getElementById('desktop-help'),
+  touch: document.getElementById('touch-controls'),
+  deflect: document.getElementById('touch-deflect'),
+  bomb: document.getElementById('touch-bomb'),
 };
 
+document.getElementById('touch-pause').onclick = desktopInput.onPause;
+ui.deflect.onclick = desktopInput.onDeflect;
+ui.bomb.onclick = () => game.useBomb();
 let mode = 'menu';
 let xrPlaced = false;
+let budget, lastTime;
+function beginFrames() {
+  lastTime = null;
+  budget = new FrameBudget();
+  renderer.setAnimationLoop(animate);
+}
 
 async function startDesktop() {
   await wakeAudio();
+  configureDisplay(renderer, settings, false);
   ensureFakeRoom();
   placeDesktopCamera();
   ui.overlay.classList.add('hidden');
-  ui.hudHelp.classList.remove('hidden');
+  camera.updateMatrixWorld();
+  options.xr = false;
+  game.screens.showText = false;
+  game.hud.setDesktopCamera(camera);
+  desktopInput.reset();
+  desktopInput.enabled = !options.bot;
+  beginFrames();
   mode = 'desktop';
   input = options.bot ? botInput : desktopInput;
   game.toTitle();
@@ -184,18 +255,29 @@ async function startDesktop() {
 
 async function startXR(kind) {
   const sessionMode = kind === 'ar' ? 'immersive-ar' : 'immersive-vr';
-  await wakeAudio();
-  const init = {
-    requiredFeatures: ['local-floor'],
-    optionalFeatures: ['plane-detection'],
-  };
+  // Both requests must begin in the original user gesture, before any awaits.
+  const pendingAudio = wakeAudio();
+  configureDisplay(renderer, settings, true);
   let session;
   try {
-    session = await navigator.xr.requestSession(sessionMode, init);
-  } catch (e) {
-    ui.status.textContent = `Could not start ${sessionMode}: ${e.message}`;
-    return;
+    session = await navigator.xr.requestSession(sessionMode, {
+      requiredFeatures: ['local-floor'],
+      optionalFeatures: kind === 'ar' ? ['plane-detection'] : [],
+    });
+    await pendingAudio;
+    beginFrames();
+    await renderer.xr.setSession(session);
+  } catch (error) {
+    await pendingAudio;
+    if (session) await session.end().catch(() => {});
+    renderer.setAnimationLoop(null);
+    silence();
+    throw error;
   }
+  game.hud.setDesktopCamera(null);
+  options.xr = true;
+  game.screens.showText = true;
+  xrInput.reset();
   if (kind === 'vr') {
     ensureFakeRoom();
     fakeRoom.group.visible = true;
@@ -204,77 +286,88 @@ async function startXR(kind) {
     // real room: forget the stand-in walls until plane detection reports the real ones
     if (fakeRoom) fakeRoom.group.visible = false;
     room.setPlanes([]);
-    planeStamp = '';
+    nextPlanePoll = 0;
   }
   input = xrInput;
   mode = kind;
   xrPlaced = false;
   ui.overlay.classList.add('hidden');
-  await renderer.xr.setSession(session);
   game.toTitle();
   // The system recentre gesture resets the reference space: re-place the arena in front of the player.
   const refSpace = renderer.xr.getReferenceSpace();
-  if (refSpace && refSpace.addEventListener) refSpace.addEventListener('reset', () => { xrPlaced = false; });
-  session.addEventListener('end', () => backToMenu('Game closed. Tap Enter Mixed Reality to play again.'));
+  if (refSpace?.addEventListener) refSpace.addEventListener('reset', () => {
+    xrPlaced = false;
+    nextPlanePoll = 0;
+  });
+  session.addEventListener('visibilitychange', () => {
+    lastTime = null;
+    if (session.visibilityState !== 'visible') {
+      if (game.state === 'playing') game._release();
+      audio.ctx?.suspend().catch(() => {});
+    } else if (!document.hidden && mode !== 'menu') audio.ctx?.resume().catch(() => {});
+  });
+  session.addEventListener('end', () => backToMenu(), { once: true });
 }
 
-async function detectXR() {
-  if (!('xr' in navigator)) {
-    ui.status.textContent = 'WebXR is not available in this browser. Open this page in the Meta Quest Browser to play in mixed reality.';
-    return;
-  }
-  const [ar, vr] = await Promise.all([
-    navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
-    navigator.xr.isSessionSupported('immersive-vr').catch(() => false),
-  ]);
-  if (ar) {
-    ui.ar.disabled = false;
-    ui.status.textContent = 'Mixed reality ready. Stand or sit with some clear space around your arms.';
-  } else {
-    ui.status.textContent = vr ? 'Passthrough AR is not available here - VR mode uses a virtual room.' : 'No headset detected. Use the browser preview, or open this page on a Meta Quest.';
-  }
-  if (vr) ui.vr.disabled = false;
-}
-
-ui.ar.addEventListener('click', () => startXR('ar'));
-ui.vr.addEventListener('click', () => startXR('vr'));
-ui.desk.addEventListener('click', () => startDesktop());
-detectXR();
+const syncLauncher = setupLauncher(
+  game, mode => mode === 'desktop' ? startDesktop() : startXR(mode),
+  settings, startWave, options.practice, timings,
+);
 
 // ------------------------------------------------------------------ XR planes
 
-let planeStamp = '';
-function pollPlanes(frame) {
+let nextPlanePoll = 0;
+function pollPlanes(frame, time) {
+  // Leave the arena fixed during combat. A plane pose can change without
+  // changing lastChangedTime, e.g. after the headset relocalizes the room.
+  if (mode !== 'ar' || (game.state !== 'title' && game.state !== 'paused') || time < nextPlanePoll) return;
+  nextPlanePoll = time + 500;
   const planes = frame.detectedPlanes;
-  if (!planes || !planes.size) return;
-  let stamp = `${planes.size}`;
-  for (const p of planes) stamp += `|${p.lastChangedTime}`;
-  if (stamp === planeStamp) return;
-  planeStamp = stamp;
+  if (!planes) return;
   const ref = renderer.xr.getReferenceSpace();
   const out = [];
+  let changed = false;
   for (const p of planes) {
     const pose = frame.getPose(p.planeSpace, ref);
     if (!pose) continue;
-    const m = new THREE.Matrix4().fromArray(pose.transform.matrix);
-    out.push({ matrix: m, poly: p.polygon.map((pt) => [pt.x, pt.z]), orientation: p.orientation, label: p.semanticLabel || '' });
+    const previous = room.planeSource[out.length];
+    const matrix = pose.transform.matrix;
+    if (previous?.space === p.planeSpace && previous.updated === p.lastChangedTime &&
+        matrix.every((value, i) => Math.abs(value - previous.matrix.elements[i]) < 0.005)) {
+      out.push(previous);
+    } else {
+      changed = true;
+      out.push({
+        matrix: new THREE.Matrix4().fromArray(matrix), poly: p.polygon.map(pt => [pt.x, pt.z]),
+        orientation: p.orientation, label: p.semanticLabel || '', space: p.planeSpace, updated: p.lastChangedTime,
+      });
+    }
   }
+  if (!changed && out.length === room.planeSource.length) return;
   room.setPlanes(out);
-  // Only move rifts while nothing is coming out of them.
-  if (game.state === 'title' || game.state === 'paused') room.layoutRifts();
+  room.layoutRifts();
 }
 
 // ------------------------------------------------------------------ loop
 
-const clock = new THREE.Clock();
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  if (renderer.xr.isPresenting) return;
+  updateDesktopLens();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-renderer.setAnimationLoop((time, frame) => {
-  const dt = Math.min(clock.getDelta(), 0.05);
+function animate(time, frame) {
+  if (mode === 'menu' || document.hidden) return;
+  if (frame && frame.session.visibilityState !== 'visible') return;
+  const ms = lastTime == null ? 0 : time - lastTime;
+  lastTime = time;
+  const dt = THREE.MathUtils.clamp(ms / 1000, 0, 0.05);
+  const session = renderer.xr.getSession();
+  if (!options.substeps && !options.bot) timings.sample(game, mode, session?.frameRate, ms);
+  if (settings.quality === 'auto' && !options.substeps && game.state === 'playing' &&
+      budget.sample(ms, session ? session.frameRate || 72 : 60)) {
+    configureDisplay(renderer, settings, !!session, budget.level);
+  }
   let frameInput;
   if (renderer.xr.isPresenting && frame) {
     frameInput = xrInput.poll(frame);
@@ -283,8 +376,18 @@ renderer.setAnimationLoop((time, frame) => {
       game.hud.retilt();
       xrPlaced = true;
     }
-    pollPlanes(frame);
+    pollPlanes(frame, time);
   } else if (mode === 'desktop') {
+    const help = !options.bot && !options.touch && game.state === 'title';
+    if (ui.hudHelp.hidden === help) ui.hudHelp.hidden = !help;
+    if (options.touch) {
+      const active = game.state === 'playing';
+      if (ui.touch.hidden === active) ui.touch.hidden = !active;
+      const canDeflect = game.deflector.ready && game.ship.active && !game.bomb;
+      if (ui.deflect.disabled === canDeflect) ui.deflect.disabled = !canDeflect;
+      const ready = game.ship.bombs > 0 && !game.ship.dead && !game.bomb;
+      if (ui.bomb.disabled === ready) ui.bomb.disabled = !ready;
+    }
     if (options.substeps) {
       // fixed-step fast-forward for automated play-throughs (software GL renders slowly)
       for (let i = 0; i < options.substeps - 1; i++) game.update(1 / 60, input.poll(nominalHead, 1 / 60));
@@ -295,13 +398,11 @@ renderer.setAnimationLoop((time, frame) => {
     }
     frameInput = input.poll(nominalHead, dt);
   } else {
-    // menu: idle attract view
-    placeDesktopCamera();
-    frameInput = { head: nominalHead, hands: {} };
+    return;
   }
   game.update(dt, frameInput);
   renderFrame();
-});
+}
 
 function renderFrame() {
   const showRoom = fakeRoom && fakeRoom.group.visible && mode !== 'ar';
@@ -310,14 +411,6 @@ function renderFrame() {
     renderer.render(scene, camera);
     return;
   }
-  if (renderer.xr.isPresenting) {
-    // VR fallback: one pass, the room is part of the world
-    if (fakeRoom.group.parent !== scene) scene.add(fakeRoom.group);
-    renderer.autoClear = true;
-    renderer.render(scene, camera);
-    return;
-  }
-  if (fakeRoom.group.parent !== roomScene) roomScene.add(fakeRoom.group);
   renderer.autoClear = false;
   renderer.clear();
   renderer.render(roomScene, camera);

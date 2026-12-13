@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Billboards, SHAPE } from '../engine/billboards.js';
+import { Billboards, SHAPE, uploadPrefix } from '../engine/billboards.js';
 import { rand, randomUnit, TAU } from '../engine/math.js';
 import { debrisGeometry } from './models.js';
 
@@ -45,15 +45,17 @@ export class Fx {
     this.debrisMesh = new THREE.InstancedMesh(debrisGeometry(), dmat, this.maxDebris);
     this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.debrisMesh.setColorAt(0, _c.set(0xffffff));
+    this.debrisMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.debrisMesh.count = 0;
     this.debrisMesh.frustumCulled = false;
     parent.add(this.debrisMesh);
     this.debris = [];
+    this.freeDebris = [];
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
     this._s = new THREE.Vector3();
-    this._axis = new THREE.Vector3();
+    this._euler = new THREE.Euler();
 
     // A single roaming light that kicks on for explosions so the metal hulls catch the flash.
     this.light = new THREE.PointLight(0xffaa66, 0, 2.5, 1.6);
@@ -106,18 +108,18 @@ export class Fx {
         x: pos.x, y: pos.y, z: pos.z, vx, vy, vz,
         life: rand(0.25, 0.6) * (opts.lifeScale || 1), size: rand(0.004, 0.008) * (opts.sizeScale || 1), size1: 0.001,
         color: COLORS.white, color1: color, shape: SHAPE.SPARK, additive: 0.5, drag: 2.2, gravity: opts.gravity ?? -0.9,
-        stretch: 0.045, bounce: opts.bounce ?? true,
+        stretch: 0.035, bounce: opts.bounce ?? true,
       });
     }
   }
 
   flash(pos, size, color = COLORS.white, life = 0.12) {
-    this.spawn({ x: pos.x, y: pos.y, z: pos.z, life, size, size1: size * 1.6, color, shape: SHAPE.STAR, additive: 0.85, rot: 0 });
+    this.spawn({ x: pos.x, y: pos.y, z: pos.z, life, size, size1: size * 1.6, color, shape: SHAPE.STAR, additive: 0.85, rot: 0.14 });
     this.spawn({ x: pos.x, y: pos.y, z: pos.z, life: life * 1.4, size: size * 1.2, size1: size * 0.4, color, shape: SHAPE.GLOW, additive: 0.9 });
   }
 
   ring(pos, size, color, life = 0.4, alpha = 1) {
-    this.spawn({ x: pos.x, y: pos.y, z: pos.z, life, size: size * 0.2, size1: size, color: COLORS.white, color1: color, shape: SHAPE.RING, additive: 0.4, alpha });
+    this.spawn({ x: pos.x, y: pos.y, z: pos.z, life, size: size * 0.2, size1: size, color, shape: SHAPE.RING, additive: 0.4, alpha });
   }
 
   smoke(pos, count, size = 0.05, opts = {}) {
@@ -148,16 +150,20 @@ export class Fx {
   /** Spawn tumbling debris chunks that fall and bounce on real surfaces. */
   chunks(pos, count, color, size = 0.008, speed = 0.5) {
     for (let i = 0; i < count; i++) {
-      if (this.debris.length >= this.maxDebris) this.debris.shift();
+      const d = this.debris.length >= this.maxDebris ? this.debris.shift() :
+        this.freeDebris.pop() || { q: new THREE.Quaternion(), axis: new THREE.Vector3(), color: new THREE.Color() };
       randomUnit(_u);
       const s = speed * rand(0.3, 1);
-      this.debris.push({
-        x: pos.x, y: pos.y, z: pos.z,
-        vx: _u.x * s, vy: _u.y * s + 0.2, vz: _u.z * s,
-        q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(0, TAU), rand(0, TAU), rand(0, TAU))),
-        ax: rand(-1, 1), ay: rand(-1, 1), az: rand(-1, 1), spin: rand(4, 14),
-        size: size * rand(0.5, 1.4), life: 0, maxLife: rand(2.2, 3.8), color: new THREE.Color(color), rested: false,
-      });
+      d.x = pos.x; d.y = pos.y; d.z = pos.z;
+      d.vx = _u.x * s; d.vy = _u.y * s + 0.2; d.vz = _u.z * s;
+      d.q.setFromEuler(this._euler.set(rand(0, TAU), rand(0, TAU), rand(0, TAU)));
+      d.axis.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
+      d.spin = rand(4, 14);
+      d.size = size * rand(0.5, 1.4);
+      d.life = 0; d.maxLife = rand(2.2, 3.8);
+      d.color.set(color);
+      d.rested = false;
+      this.debris.push(d);
     }
   }
 
@@ -228,15 +234,15 @@ export class Fx {
 
     // debris
     const ds = this.debris;
+    const drag = Math.exp(-0.6 * dt);
     let dw = 0;
     for (let i = 0; i < ds.length; i++) {
       const d = ds[i];
       d.life += dt;
-      if (d.life > d.maxLife) continue;
+      if (d.life > d.maxLife) { this.freeDebris.push(d); continue; }
       if (!d.rested) {
         d.vy -= 1.8 * dt;
-        const k = Math.exp(-0.6 * dt);
-        d.vx *= k; d.vz *= k;
+        d.vx *= drag; d.vz *= drag;
         const sy = surfaceBelow(surfaces, floorY, d.x, d.y, d.z) + d.size * 0.5;
         d.x += d.vx * dt;
         d.z += d.vz * dt;
@@ -248,8 +254,7 @@ export class Fx {
           d.spin *= 0.6;
           if (Math.abs(d.vy) < 0.08) { d.vy = 0; d.rested = true; }
         } else d.y = ny;
-        this._axis.set(d.ax, d.ay, d.az).normalize();
-        this._q.setFromAxisAngle(this._axis, d.spin * dt);
+        this._q.setFromAxisAngle(d.axis, d.spin * dt);
         d.q.premultiply(this._q);
       }
       ds[dw++] = d;
@@ -257,18 +262,25 @@ export class Fx {
     ds.length = dw;
 
     this.lightLevel *= Math.exp(-9 * dt);
-    this.light.intensity = this.lightLevel * 1.2;
+    this.light.intensity = this.room.reduceFlashes ? 0 : this.lightLevel * 1.2;
   }
 
   render() {
     const s = this.sprites;
     s.begin();
+    const reduce = this.room.reduceFlashes;
     for (const p of this.live) {
       const t = p.life / p.maxLife;
-      const size = p.size0 + (p.size1 - p.size0) * t;
-      let a = p.a0 * (1 - t * t);
+      // The pressure front expands rapidly, then loses energy before the smoke clears.
+      const ring = p.shape === SHAPE.RING;
+      const growth = ring ? t * (2 - t) : t;
+      const size = p.size0 + (p.size1 - p.size0) * growth;
+      let a = p.a0 * (ring ? 1 - t : 1 - t * t);
       if (p.fadeIn > 0 && p.life < p.fadeIn) a *= p.life / p.fadeIn;
-      if (p.flicker) a *= 0.6 + 0.4 * Math.sin(p.life * 60 + p.rot * 10);
+      if (reduce) {
+        if (p.shape === SHAPE.STAR) a *= 0.26;
+        else if (p.shape === SHAPE.GLOW || p.shape === SHAPE.RING) a *= 0.45;
+      } else if (p.flicker) a *= 0.6 + 0.4 * Math.sin(p.life * 60 + p.rot * 10);
       const r = p.r + (p.r1 - p.r) * t, g = p.g + (p.g1 - p.g) * t, b = p.b + (p.b1 - p.b) * t;
       s.push(p.x, p.y, p.z, size, r, g, b, a, p.shape, p.additive, p.vx, p.vy, p.vz, p.stretch, p.rot);
     }
@@ -286,14 +298,17 @@ export class Fx {
       m.setColorAt(i, d.color);
     }
     m.count = n;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.visible = n > 0;
+    uploadPrefix(m.instanceMatrix, n * 16);
+    uploadPrefix(m.instanceColor, n * 3);
   }
 
   clear() {
     for (const p of this.live) { p.alive = false; this.free.push(p); }
     this.live.length = 0;
-    this.debris.length = 0;
+    while (this.debris.length) this.freeDebris.push(this.debris.pop());
+    this.debrisMesh.count = 0;
+    this.lightLevel = this.light.intensity = 0;
   }
 }
 

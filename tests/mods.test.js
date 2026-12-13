@@ -1,0 +1,152 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { Game } from '../src/game/game.js';
+import { Ship, PlayerShots } from '../src/game/player.js';
+import { GuardWing, choicesFor, MODS } from '../src/game/mods.js';
+import { EnemyBullets } from '../src/game/bullets.js';
+import { MAX_BOMBS, spawnFormation } from '../src/game/enemies.js';
+import { Scheduler } from '../src/engine/coroutines.js';
+
+const noop = () => {};
+function rig() {
+  const arena = new THREE.Group();
+  const fx = { ring: noop, spawn: noop, sparks: noop, flash: noop };
+  const sounds = [];
+  const sfx = { play: key => sounds.push(key), stopAllLoops: noop };
+  const shots = new PlayerShots(arena);
+  const ship = new Ship(arena, shots, fx, sfx);
+  ship.held = true;
+  return Object.assign(Object.create(Game.prototype), {
+    arena, ship, shots, fx, sfx, sounds, state: 'playing', heldHand: 'right',
+    haptic: noop, addScore: noop, time: 0, input: {}, options: {}, mods: [],
+    menu: { hide: noop }, hud: { showHint: noop, hidePanel: noop }, music: { arrange: noop },
+    deflector: { graze: noop, active: false }, room: { flashView: noop },
+    grazes: 0, stats: { bombsUsed: 0 }, bullets: new EnemyBullets(arena), lasers: { items: [] },
+  });
+}
+
+test('five upgrade stops offer ten distinct cards and never draft before a boss', () => {
+  const all = [];
+  for (const [stage, last] of [[0, 3], [1, 2]]) {
+    for (let i = 0; i < last; i++) {
+      const options = choicesFor(stage, i);
+      assert.equal(options.length, 2);
+      all.push(...options);
+    }
+    assert.deepEqual(choicesFor(stage, last), []);
+  }
+  assert.equal(new Set(all.map(m => m.key)).size, 10);
+  assert.deepEqual(all, Object.values(MODS));
+});
+
+test('only an offered card can be selected, and repair and retries cannot duplicate a pick', () => {
+  const g = rig();
+  const lives = g.ship.lives;
+  g.stageIndex = 1;
+  g.offerUpgrade(0);
+  g.chooseUpgrade(MODS.lance, 'right');
+  assert.equal(g.state, 'upgrade');
+  g.chooseUpgrade(MODS.repair, 'right');
+  g.chooseUpgrade(MODS.repair, 'right');
+  g.offerUpgrade(0);
+  assert.equal(g.state, 'playing');
+  assert.deepEqual(g.mods, ['repair']);
+  assert.equal(g.ship.lives, lives + 1);
+  assert.ok(g.ship.shield);
+});
+
+test('lance fires every sixth volley and a fresh ship starts its own counter', () => {
+  const { ship, shots, sounds } = rig();
+  for (let i = 0; i < 5; i++) ship._volley({ lance: true });
+  assert.equal(shots.live.length, 10);
+  assert.ok(shots.live.every(s => !s.pierce));
+  ship._volley({ lance: true });
+  const lances = shots.live.filter(s => s.pierce);
+  assert.equal(lances.length, 1);
+  assert.ok(lances[0].hits instanceof Set);
+  assert.equal(sounds.filter(k => k === 'lance').length, 1);
+  ship.reset();
+  assert.equal(ship.volleys, 0);
+});
+
+test('phase rounds pierce independently and prism makes a narrow two-sided fan', () => {
+  const { ship, shots } = rig();
+  ship._volley({ pierce: true });
+  const [a, b] = shots.live;
+  a.hits.add(ship);
+  assert.ok(!b.hits.has(ship));
+  shots.clear();
+  ship._volley({ prism: true });
+  assert.equal(shots.live.length, 4);
+  assert.ok(shots.live.every(s => !s.pierce && !s.hits));
+  const [left, right] = shots.live.slice(2);
+  assert.ok(Math.abs(left.vx) > 0 && left.vx === -right.vx);
+  assert.equal(left.vz, right.vz);
+});
+
+test('overdrive increases continuous fire by 25 percent', () => {
+  const { ship } = rig();
+  for (const overdrive of [false, true]) {
+    ship.reset();
+    ship.held = true;
+    // End one tick short of the next boundary to avoid rounding a volley up.
+    for (let i = 0; i < 119; i++) ship.update(1/120, { trigger: true }, { firing: true, overdrive });
+    assert.equal(ship.volleys, overdrive ? 15 : 12);
+  }
+});
+
+test('guard wing only consumes approaching orbs and yields to an active deflector', () => {
+  const g = rig(), guard = new GuardWing(g);
+  const { free, live } = g.bullets;
+  live.push({ x: 0, y: 0, z: 0.02, vx: 0, vy: 0, vz: 1 });
+  live.push({ x: 0, y: 0, z: -0.05, vx: 0, vy: 0, vz: 1 });
+  live.push({ x: 0, y: 0, z: -0.06, vx: 0, vy: 0, vz: 1 });
+  g.deflector.active = true;
+  guard.update(0.1);
+  assert.equal(live.length, 3);
+  g.deflector.active = false;
+  guard.update(0.1);
+  assert.equal(free.at(-1).z, -0.05);
+  guard.update(3.99);
+  assert.equal(live.length, 2);
+  guard.update(0.02);
+  assert.equal(live.length, 1);
+  assert.equal(live[0].z, 0.02);
+});
+
+test('salvage is capped and nova only fires on successful bomb use', () => {
+  const g = rig();
+  g.mods = ['salvage', 'nova'];
+  g.ship.bombs = MAX_BOMBS - 1;
+  for (let i = 0; i < 11; i++) g.onGraze();
+  assert.equal(g.ship.bombs, MAX_BOMBS - 1);
+  for (let i = 0; i < 13; i++) g.onGraze();
+  assert.equal(g.ship.bombs, MAX_BOMBS);
+  assert.ok(g.useBomb());
+  assert.equal(g.useBomb(), false);
+  assert.equal(g.ship.bombs, MAX_BOMBS - 1);
+  assert.equal(g.shots.live.length, 6);
+  assert.ok(g.shots.live.every(s => s.kind === 'missile'));
+  assert.equal(new Set(g.shots.live.map(s => Math.round(Math.atan2(s.vy, s.vx) * 10))).size, 6);
+});
+
+test('a wave timeout cancels delayed formation members, attack scripts and beams', () => {
+  const g = rig();
+  g.scheduler = new Scheduler();
+  g.enemies = [];
+  g.pendingSpawns = 0;
+  g.swarm = { clear: noop };
+  let cleared = false;
+  g.lasers.clear = () => { cleared = true; };
+  const path = () => [new THREE.Vector3(0, 1, -1), new THREE.Vector3(1, 1, -1)];
+  spawnFormation(g, 3, path, 2, { spacing: 1 });
+  assert.equal(g.pendingSpawns, 2);
+  assert.equal(g.enemies.length, 1);
+  g._clearHostiles();
+  g.scheduler.update(5);
+  assert.equal(g.pendingSpawns, 0);
+  assert.equal(g.scheduler.tasks.length, 0);
+  assert.ok(cleared);
+  assert.ok(!g.enemies.some(e => e.alive));
+});

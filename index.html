@@ -3,36 +3,139 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#05060f" />
+    <meta name="theme-color" content="#030818" />
     <title>RIFT — Mixed Reality Bullet Hell</title>
     <link rel="icon" href="./favicon.svg" />
+    <link rel="preload" href="./rift.webp" as="image" />
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+      <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+      <symbol id="settings" viewBox="0 0 24 24"><path d="M9.8 2h4.4l.6 2.6 2 .9 2.4-1.3 2.2 3.9-2 1.8v4.2l2 1.8-2.2 3.9-2.4-1.3-2 .9-.6 2.6H9.8l-.6-2.6-2-.9-2.4 1.3-2.2-3.9 2-1.8V9.9l-2-1.8 2.2-3.9 2.4 1.3 2-.9Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+      <symbol id="award" viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 3v5m-5 1h10"/></symbol>
+      <symbol id="aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></symbol>
+      <symbol id="manual" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 4v14q5-1 10 2 5-3 10-2V4q-5-1-10 2v14"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+      <symbol id="quest" viewBox="0 0 24 24"><path d="M6 5h12q4 0 5 10 0 6-8 2-3-2-6 0-8 4-8-2Q2 5 6 5Z"/><path d="M6 10v3m12-3v3"/></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18l15-9Z"/></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    </svg>
     <div id="app"></div>
-    <div id="overlay">
-      <div class="card">
-        <div class="logo">RIFT</div>
-        <div class="tag">Your room is the arena. Your hand is the ship.</div>
-        <p class="blurb">
-          A mixed-reality bullet hell for Meta Quest 3. Rifts tear open in your walls, swarms pour
-          through your living room, and a colossal gyroscope sentinel waits at the end of Stage 1.
-        </p>
-        <div class="buttons">
-          <button id="btn-ar" disabled>Enter Mixed Reality</button>
-          <button id="btn-vr" class="secondary" disabled>Enter VR</button>
-          <button id="btn-desktop" class="secondary">Preview in browser</button>
+    <main id="overlay">
+      <header>
+        <button class="record" id="log-open" aria-label="Flight log and personal best" disabled>
+          <svg><use href="#award"/></svg><span>Personal best<strong id="best">000,000</strong></span>
+          <svg><use href="#chevron"/></svg>
+        </button>
+        <div class="tools">
+          <button class="icon" id="toggle-sound" aria-label="Mute sound" disabled><svg><use href="#volume"/></svg></button>
+          <button class="icon" id="config-open" aria-label="Settings" disabled><svg><use href="#settings"/></svg></button>
         </div>
-        <div id="xr-status" class="status">Checking for a headset…</div>
-        <div class="controls">
-          <div><b>Grip</b> hold the ship — it follows your hand 1:1</div>
-          <div><b>Trigger</b> hold to fire — shots go where the nose points</div>
-          <div><b>A / X</b> or off-hand trigger: singularity bomb</div>
-          <div><b>B / Y</b> menu (resume · restart · sound · exit) · <b>Let go</b> pause</div>
+      </header>
+      <section class="launch">
+        <h1 aria-label="Rift">
+          <svg id="rift-mark" viewBox="0 0 488 112" aria-hidden="true">
+            <defs>
+              <linearGradient id="chrome" x2="0" y2="1">
+                <stop stop-color="white"/><stop offset=".55" stop-color="#effbff"/><stop offset="1" stop-color="#a4c3e4"/>
+              </linearGradient>
+            </defs>
+            <g fill="url(#chrome)" transform="translate(22 0) skewX(-11)">
+              <path fill-rule="evenodd" d="M0 0H123L139 16V56L119 76H102L139 112H88L53 76H37V112H0V49H98L103 44V32L98 27H0Z"/>
+              <path d="M160 0H198V112H160Z M222 0H348V27H222Z M222 48H323L310 76H260V112H222Z M366 0H466V27H432V112H394V27H353Z"/>
+            </g>
+          </svg>
+        </h1>
+        <p class="tagline">Mixed reality bullet hell</p>
+        <div id="actions">
+          <button class="launch-btn" id="btn-ar" hidden disabled><svg><use href="#quest"/></svg>Enter mixed reality</button>
+          <button class="launch-btn" id="btn-vr" hidden disabled><svg><use href="#quest"/></svg>Enter VR</button>
+          <button class="launch-btn" id="btn-desktop" disabled><svg><use href="#play"/></svg>Play on desktop</button>
+          <button class="launch-btn" id="practice-open" disabled><svg><use href="#aim"/></svg>Practice</button>
+          <button class="launch-btn" id="guide-open" disabled><svg><use href="#manual"/></svg>How to play</button>
         </div>
+      </section>
+      <footer><svg><use href="#quest"/></svg><span id="xr-status" role="status">Preparing flight…</span></footer>
+      <noscript>RIFT requires JavaScript and WebGL 2.</noscript>
+    </main>
+
+    <dialog id="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">How to play</h2>
+      <p>Break the Gyre, then follow the Solar Wake to the Helix. Only the bright core of your ship can take a hit. Skim past shots to earn graze points.</p>
+      <div class="switch">
+        <button id="guide-desk" aria-pressed="true">Desktop</button>
+        <button id="guide-xr" aria-pressed="false">Quest</button>
       </div>
-    </div>
-    <div id="desktop-help" class="hidden">
-      Click to grab · move mouse to fly · wheel = depth · hold click = fire · Space / right-click = bomb · Esc = let go · R = recentre
+      <dl id="keys-desk">
+        <dt>Grab ship</dt><dd>Click the ship</dd>
+        <dt>Fly and aim</dt><dd>Move mouse</dd>
+        <dt>Adjust depth</dt><dd>Scroll wheel</dd>
+        <dt>Fire</dt><dd>Hold left click</dd>
+        <dt>Deflect</dt><dd>Tap Shift</dd>
+        <dt>Bomb</dt><dd>Space or right click</dd>
+        <dt>Pause / resume</dt><dd>Esc</dd>
+      </dl>
+      <dl id="keys-touch" hidden>
+        <dt>Grab ship</dt><dd>Tap the ship</dd>
+        <dt>Fly and fire</dt><dd>Drag with one finger</dd>
+        <dt>Stop firing</dt><dd>Lift finger</dd>
+        <dt>Deflect, bomb, pause</dt><dd>Tap the buttons</dd>
+      </dl>
+      <dl id="keys-xr" hidden>
+        <dt>Grab ship</dt><dd>Hold either grip</dd>
+        <dt>Fly and aim</dt><dd>Move and point controller</dd>
+        <dt>Fire / select</dt><dd>Trigger</dd>
+        <dt>Deflect</dt><dd>Tap the other trigger</dd>
+        <dt>Bomb</dt><dd>A or X</dd>
+        <dt>Pause</dt><dd>Release grip or press B / Y</dd>
+        <dt>Recenter</dt><dd>Click stick while paused</dd>
+      </dl>
+      <p class="note">Deflect just before a shot hits to send it back. Grazes recharge the deflector faster. Dodge beams and ships.</p>
+      <p class="note">Fly through capsules for power-ups. Pick an upgrade between waves and keep it into the next stage.</p>
+    </dialog>
+    <dialog id="practice" aria-labelledby="practice-title">
+      <h2 id="practice-title">Practice</h2>
+      <p>Try the deflector or jump to a wave or boss. Practice keeps your records intact.</p>
+      <label id="practice-display">Display<select id="display"></select></label>
+      <button id="deflect-drill"><svg><use href="#aim"/></svg>Deflect drill <span>3 volleys</span></button>
+      <label><span>Auto-bomb <small>Spend a bomb to save your ship from a hit.</small></span><input id="bomb-assist" type="checkbox"></label>
+      <label>Stage<select id="practice-stage">
+        <option value="0">01 · The Gyre</option><option value="1">02 · Solar Wake</option>
+      </select></label>
+      <div id="drills"></div>
+      <label id="phase-label">Boss entry<select id="phase"></select></label>
+    </dialog>
+    <dialog id="config" aria-labelledby="config-title">
+      <h2 id="config-title">Settings</h2>
+      <label>Music <input type="range" id="music" min="0" max="100"><output for="music"></output></label>
+      <label>Effects <input type="range" id="effects" min="0" max="100"><output for="effects"></output></label>
+      <label>Mute sound <input type="checkbox" id="silence"></label>
+      <label>Reduce flashes <input type="checkbox" id="reduce"></label>
+      <label>Graphics <select id="quality"><option value="auto">Adaptive</option><option value="fast">Performance</option><option value="sharp">Sharp</option></select></label>
+      <p class="note">Adaptive adjusts desktop resolution or headset edge detail to keep movement smooth. Reduce flashes limits full-screen effects.</p>
+    </dialog>
+    <dialog id="log" aria-labelledby="log-title">
+      <h2 id="log-title">Flight log</h2>
+      <dl id="stats"></dl>
+      <details id="timings" hidden>
+        <summary id="timing-title">Last flight</summary>
+        <table>
+          <thead><tr><th>Encounter</th><th>Avg FPS</th><th>95th %</th></tr></thead>
+          <tbody id="timing-rows"></tbody>
+        </table>
+        <p class="note">Browser frame timing for this flight. The last column shows how long 95% of frames took or less. Lower is better. Pauses are excluded. Reloading clears these measurements.</p>
+      </details>
+      <h3>Medals</h3>
+      <div id="medals"></div>
+      <p class="note">Records stay on this device. Finish a flight or reach game over to save your results.</p>
+    </dialog>
+    <div id="desktop-help" hidden>Click ship to grab <i></i> Move to fly <i></i> Hold click to fire <i></i> Shift to deflect <i></i> Space to bomb <i></i> Esc to pause</div>
+    <div id="touch-controls" hidden>
+      <button id="touch-pause">Pause</button>
+      <button id="touch-deflect">Deflect</button>
+      <button id="touch-bomb">Bomb</button>
     </div>
     <script type="module" src="./src/main.js"></script>
   </body>

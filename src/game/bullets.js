@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { difficulty } from './difficulty.js';
-import { Billboards, SHAPE } from '../engine/billboards.js';
-import { distSqPointSegment, clamp } from '../engine/math.js';
+import { Billboards, SHAPE, instancedQuads, uploadPrefix } from '../engine/billboards.js';
+import { distSqPointSegment, segmentSphere, clamp } from '../engine/math.js';
 import { COLORS } from './fx.js';
 
 // Enemy bullets, lasers and the score stars that cancelled bullets turn into.
@@ -23,6 +23,9 @@ export const BULLET = {
 /** Bullet speed multiplier for the current difficulty. */
 export const bulletSpeed = () => difficulty().bulletSpeed;
 
+const MAX_BULLETS = 1400;
+const MAX_STARS = 601;
+
 class Bullet {
   constructor() {
     this.alive = false;
@@ -31,13 +34,14 @@ class Bullet {
 
 export class EnemyBullets {
   constructor(parent) {
-    this.sprites = new Billboards(1800, { renderOrder: 14 });
+    this.sprites = new Billboards(MAX_BULLETS + MAX_STARS, { renderOrder: 14 });
     parent.add(this.sprites.mesh);
     this.pool = [];
-    for (let i = 0; i < 1400; i++) this.pool.push(new Bullet());
+    for (let i = 0; i < MAX_BULLETS; i++) this.pool.push(new Bullet());
     this.free = this.pool.slice();
     this.live = [];
     this.stars = [];
+    this.freeStars = [];
     this.headPos = new THREE.Vector3(0, 0.3, 0.45);
     this.time = 0;
   }
@@ -80,17 +84,16 @@ export class EnemyBullets {
     return b;
   }
 
-  /** Remove everything; returns removed bullets so callers can turn them into score stars. */
+  /** Remove everything and return how many bullets were cancelled. */
   cancelAll(toStars = true) {
-    const out = [];
+    const count = this.live.length;
     for (const b of this.live) {
       if (toStars) this._star(b.x, b.y, b.z);
-      out.push(b);
       b.alive = false;
       this.free.push(b);
     }
     this.live.length = 0;
-    return out.length;
+    return count;
   }
 
   cancelRadius(x, y, z, r, toStars = true) {
@@ -111,18 +114,25 @@ export class EnemyBullets {
   }
 
   _star(x, y, z) {
-    if (this.stars.length > 600) return;
-    this.stars.push({ x, y, z, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.2) * 0.3, vz: (Math.random() - 0.5) * 0.3, age: 0 });
+    if (this.stars.length >= MAX_STARS) return;
+    const s = this.freeStars.pop() || {};
+    s.x = x; s.y = y; s.z = z; s.age = 0;
+    s.vx = (Math.random() - 0.5) * 0.3;
+    s.vy = (Math.random() - 0.2) * 0.3;
+    s.vz = (Math.random() - 0.5) * 0.3;
+    this.stars.push(s);
   }
 
   /**
    * Advance bullets and resolve against the ship.
-   * ship: { x,y,z, radius, grazeRadius, vulnerable } ; callbacks: onHit(b), onGraze(b), onStar()
+   * ship carries x, y, z, active, radius, grazeRadius and vulnerable.
+   * cb supplies onHit(b), onGraze(b) and optionally deflector, onReaim(b), onStar(s).
    */
   update(dt, ship, cb) {
     this.time += dt;
     const head = this.headPos;
     const live = this.live;
+    const guard = cb.deflector?.active ? cb.deflector : null;
     let w = 0;
     let hit = null;
     for (let i = 0; i < live.length; i++) {
@@ -173,6 +183,23 @@ export class EnemyBullets {
       // Collision with the ship's tiny core (swept so fast bullets cannot tunnel)
       if (ship.active) {
         const d2 = distSqPointSegment(ship.x, ship.y, ship.z, px, py, pz, b.x, b.y, b.z);
+        // Intercept before a hit or graze, only over the part of this step
+        // covered by the pulse. Start the return at the shell, not past it.
+        if (guard) {
+          const r = guard.radius + b.radius;
+          if (d2 <= r * r) {
+            const t = segmentSphere(px, py, pz, b.x, b.y, b.z, ship.x, ship.y, ship.z, r);
+            if (t >= 0 && t * dt <= guard.remaining) {
+              b.x = px + (b.x - px) * t;
+              b.y = py + (b.y - py) * t;
+              b.z = pz + (b.z - pz) * t;
+              guard.reflect(b);
+              b.alive = false;
+              this.free.push(b);
+              continue;
+            }
+          }
+        }
         const hr = ship.radius + b.radius;
         if (ship.vulnerable && d2 < hr * hr) {
           b.alive = false;
@@ -193,6 +220,8 @@ export class EnemyBullets {
 
     // Score stars drift, then home into the ship
     const st = this.stars;
+    if (!st.length) return;
+    const drift = Math.exp(-2.5 * dt), chase = Math.exp(-3 * dt);
     let sw = 0;
     for (let i = 0; i < st.length; i++) {
       const s = st[i];
@@ -202,14 +231,16 @@ export class EnemyBullets {
         const l = Math.hypot(dx, dy, dz) || 1;
         const pull = 4 + s.age * 10;
         s.vx += (dx / l) * pull * dt; s.vy += (dy / l) * pull * dt; s.vz += (dz / l) * pull * dt;
-        const k = Math.exp(-3 * dt);
-        s.vx *= k; s.vy *= k; s.vz *= k;
-        if (l < 0.035) { cb.onStar && cb.onStar(s); continue; }
+        s.vx *= chase; s.vy *= chase; s.vz *= chase;
+        if (l < 0.035) {
+          cb.onStar && cb.onStar(s);
+          this.freeStars.push(s);
+          continue;
+        }
       } else {
-        const k = Math.exp(-2.5 * dt);
-        s.vx *= k; s.vy *= k; s.vz *= k;
+        s.vx *= drift; s.vy *= drift; s.vz *= drift;
       }
-      if (s.age > 6) continue;
+      if (s.age > 6) { this.freeStars.push(s); continue; }
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       st[sw++] = s;
     }
@@ -221,15 +252,20 @@ export class EnemyBullets {
     const head = this.headPos;
     s.begin();
     const t = this.time;
+    // Draw rewards underneath damage sources so a pickup cannot hide a hazard.
+    for (const st of this.stars) {
+      const tw = 0.89 + 0.11 * Math.sin(st.age * 15 + st.x * 50);
+      s.push(st.x, st.y, st.z, 0.016 * tw, 1, 0.74, 0.16, 1, SHAPE.HEX, 0.1, 0, 0, 0, 0, t * 4 + st.x * 20);
+    }
     for (const b of this.live) {
       let size = b.size;
       let a = 1;
       if (b.spawnFx > 0) size *= 1 + b.spawnFx * 6;
       // Fade as bullets approach the eyes (comfort) - they are already harmless there.
       const hx = b.x - head.x, hy = b.y - head.y, hz = b.z - head.z;
-      const hd = Math.sqrt(hx * hx + hy * hy + hz * hz);
-      if (hd < 0.3) a = clamp((hd - 0.11) / 0.19, 0, 1);
-      let [r, g, bb] = b.color;
+      const hd2 = hx * hx + hy * hy + hz * hz;
+      if (hd2 < 0.09) a = clamp((Math.sqrt(hd2) - 0.11) / 0.19, 0, 1);
+      let r = b.color[0], g = b.color[1], bb = b.color[2];
       // Bullets close to the ship flare up so depth is easier to judge.
       const dx = b.x - ship.x, dy = b.y - ship.y, dz = b.z - ship.z;
       const sd2 = dx * dx + dy * dy + dz * dz;
@@ -240,94 +276,92 @@ export class EnemyBullets {
       }
       s.push(b.x, b.y, b.z, size, r, g, bb, a, SHAPE.ORB, 0, b.vx, b.vy, b.vz, b.stretch, 0);
     }
-    for (const st of this.stars) {
-      const tw = 0.75 + 0.25 * Math.sin(st.age * 30 + st.x * 50);
-      s.push(st.x, st.y, st.z, 0.014 * tw, 1, 0.82, 0.25, 1, SHAPE.HEX, 0.3, 0, 0, 0, 0, t * 4 + st.x * 20);
-    }
     s.end();
   }
 
   clear() {
     this.cancelAll(false);
-    this.stars.length = 0;
+    while (this.stars.length) this.freeStars.push(this.stars.pop());
   }
 }
 
 // ---------------------------------------------------------------- lasers
 
+// Every beam shares a single draw. Face the ribbon toward each XR eye in view
+// space without changing its origin, length or collision direction in the arena.
 const beamVert = /* glsl */ `
-varying vec2 vUv;
+attribute vec4 aOrigin; // origin xyz, width
+attribute vec4 aDir;    // direction xyz, length
+attribute vec4 aTint;   // colour, alpha
+attribute float aWarn;
+varying vec3 vLine;
+varying vec4 vTint;
 void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec3 origin = (modelViewMatrix * vec4(aOrigin.xyz, 1.0)).xyz;
+  vec3 axis = mat3(modelViewMatrix) * aDir.xyz;
+  vec3 side = cross(axis, origin);
+  float along = (position.y + 0.5) * aDir.w;
+  vec3 p = origin + axis * along;
+  p += side * inversesqrt(max(dot(side, side), 1e-10)) * (position.x * aOrigin.w);
+  gl_Position = projectionMatrix * vec4(p, 1.0);
+  vLine = vec3(position.x * 2.0, along, aWarn);
+  vTint = aTint;
 }
 `;
 const beamFrag = /* glsl */ `
-uniform vec3 uColor;
 uniform float uTime;
-uniform float uMode;   // 0 warn, 1 fire
-uniform float uAlpha;
-uniform float uLength;
-varying vec2 vUv;
+varying vec3 vLine;
+varying vec4 vTint;
 void main() {
-  float x = abs(vUv.x * 2.0 - 1.0);
-  float along = vUv.y * uLength;
+  float x = abs(vLine.x);
+  float along = vLine.y;
   vec3 col;
   float a;
-  if (uMode < 0.5) {
-    float dash = step(0.5, fract(along * 14.0 - uTime * 6.0));
-    float line = smoothstep(1.0, 0.0, x);
-    col = mix(uColor, vec3(1.0), 0.3);
-    a = line * (0.35 + 0.45 * dash) * (0.6 + 0.4 * sin(uTime * 40.0));
+  if (vLine.z > 0.0) {
+    // Keep a continuous warning rail on bright walls. The amber chevrons
+    // travel away from the source and fill in as the charge completes.
+    float dash = fract(along * 12.0 + x * 0.13 - uTime * 2.4);
+    float charge = smoothstep(0.4, 1.0, vLine.z);
+    float gap = smoothstep(0.4 + charge * 0.3, 0.52 + charge * 0.3, dash);
+    float line = 1.0 - smoothstep(0.4, 0.95, x);
+    col = mix(vec3(0.18, 0.04, 0.07), vec3(1.0, 0.74, 0.29), line);
+    a = (0.92 - 0.59 * gap) * (1.0 - smoothstep(0.85, 1.0, x));
   } else {
-    float core = smoothstep(0.42, 0.12, x);
-    float body = smoothstep(0.85, 0.5, x);
-    float rim = smoothstep(1.0, 0.85, x);
-    float energy = 0.75 + 0.25 * sin(along * 40.0 - uTime * 30.0) * sin(along * 13.0 + uTime * 17.0);
-    col = mix(vec3(0.05, 0.0, 0.03), uColor * (0.8 + 0.4 * energy), body);
-    col = mix(col, vec3(1.0), core);
-    a = rim;
+    float core = 1.0 - smoothstep(0.10, 0.34, x);
+    float body = 1.0 - smoothstep(0.62, 0.88, x);
+    float energy = 0.93 + 0.07 * sin(along * 36.0 - uTime * 23.0);
+    col = mix(vec3(0.18, 0.01, 0.05), vTint.rgb * energy, body);
+    col = mix(col, vec3(1.0, 0.96, 0.88), core);
+    a = 1.0 - smoothstep(0.86, 1.0, x);
   }
-  a *= uAlpha;
-  gl_FragColor = vec4(col * a, a * 0.9);
+  a *= vTint.a;
+  gl_FragColor = vec4(col * a, a * 0.95);
 }
 `;
+
+function beamQuads(capacity) {
+  return instancedQuads(capacity, { aOrigin: 4, aDir: 4, aTint: 4, aWarn: 1 });
+}
 
 export class Lasers {
   constructor(parent) {
     this.parent = parent;
     this.items = [];
-    this.meshPool = [];
-    this.geo = new THREE.PlaneGeometry(1, 1);
-    this.geo.translate(0, 0.5, 0);
     this.headPos = new THREE.Vector3();
     this.time = 0;
-    this._a = new THREE.Vector3();
-    this._b = new THREE.Vector3();
-    this._d = new THREE.Vector3();
-    this._side = new THREE.Vector3();
-    this._view = new THREE.Vector3();
-    this._n = new THREE.Vector3();
-    this._m = new THREE.Matrix4();
     this._wp = new THREE.Vector3();
-  }
-
-  _mesh() {
-    let m = this.meshPool.pop();
-    if (!m) {
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: beamVert, fragmentShader: beamFrag, transparent: true, depthWrite: false,
-        side: THREE.DoubleSide,
-        uniforms: { uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uMode: { value: 0 }, uAlpha: { value: 1 }, uLength: { value: 1 } },
-        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      });
-      m = new THREE.Mesh(this.geo, mat);
-      m.matrixAutoUpdate = false;
-      m.frustumCulled = false;
-      m.renderOrder = 13;
-    }
-    this.parent.add(m);
-    return m;
+    const { geo, data } = beamQuads(16);
+    this.data = data;
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      vertexShader: beamVert, fragmentShader: beamFrag, transparent: true, depthWrite: false,
+      side: THREE.DoubleSide, forceSinglePass: true,
+      uniforms: { uTime: { value: 0 } },
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 13;
+    parent.add(this.mesh);
   }
 
   /**
@@ -339,12 +373,11 @@ export class Lasers {
       origin: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), driver,
       warn: opts.warn ?? 0.8, fire: opts.fire ?? 1.5, fade: 0.25, width: opts.width ?? 0.03, length: opts.length ?? 4,
       depth: opts.depth ?? 0, // extra hit tolerance along the line of sight: the beam acts as a blade seen edge-on
-      color: new THREE.Color(...(opts.color || [1, 0.15, 0.35])), t: 0, state: 'warn', mesh: this._mesh(), owner: opts.owner || null,
+      color: new THREE.Color(...(opts.color || [1, 0.15, 0.35])), t: 0, state: 'warn', owner: opts.owner || null,
       onFire: opts.onFire || null, grazeTimer: 0, dead: false,
       hum: opts.hum || null, // { sfx, name, vol }: a looping sound owned by this beam
       humHandle: null,
     };
-    l.mesh.material.uniforms.uColor.value.copy(l.color);
     driver(l, 0);
     this.items.push(l);
     return l;
@@ -419,38 +452,38 @@ export class Lasers {
   }
 
   render() {
-    const head = this.headPos;
-    for (const l of this.items) {
-      const m = l.mesh;
-      const u = m.material.uniforms;
-      u.uTime.value = this.time;
-      let width = l.width;
-      if (l.state === 'warn') {
-        u.uMode.value = 0;
-        width = 0.006;
-        u.uAlpha.value = Math.min(1, l.t / 0.15);
-      } else if (l.state === 'fire') {
-        u.uMode.value = 1;
-        const ramp = Math.min(1, l.t / 0.12);
-        width = l.width * (0.3 + 0.7 * ramp) * (1 + 0.06 * Math.sin(this.time * 50));
-        u.uAlpha.value = 1;
-      } else {
-        u.uMode.value = 1;
-        width = l.width * (1 - l.t / l.fade);
-        u.uAlpha.value = 1 - l.t / l.fade;
-      }
-      u.uLength.value = l.length;
-      // Build a ribbon that faces the viewer.
-      const a = this._a.copy(l.origin);
-      const d = this._d.copy(l.dir).multiplyScalar(l.length);
-      this._view.copy(a).addScaledVector(d, 0.3).sub(head);
-      const side = this._side.crossVectors(d, this._view).normalize().multiplyScalar(width);
-      const n = this._n.crossVectors(side, d).normalize();
-      this._m.makeBasis(side, d, n);
-      this._m.setPosition(a);
-      m.matrix.copy(this._m);
-      m.matrixWorldNeedsUpdate = true;
+    const n = this.items.length;
+    // Grow rather than drop a hazard if a pattern exceeds the initial batch.
+    if (n > this.data.count) {
+      const { geo, data } = beamQuads(n * 2);
+      this.mesh.geometry.dispose();
+      this.mesh.geometry = geo;
+      this.data = data;
     }
+    this.mesh.material.uniforms.uTime.value = this.time;
+    this.mesh.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    const f = this.data.array;
+    for (let i = 0; i < n; i++) {
+      const l = this.items[i];
+      const at = i * this.data.stride;
+      let warn = 0, alpha = 1, width = l.width;
+      if (l.state === 'warn') {
+        warn = Math.max(0.001, Math.min(1, l.t / Math.max(l.warn, 0.001)));
+        width = 0.008 + 0.002 * warn;
+        alpha = Math.min(1, l.t / 0.09);
+      } else if (l.state === 'fire') {
+        width *= 0.3 + 0.7 * Math.min(1, l.t / 0.12);
+      } else {
+        alpha = Math.max(0, 1 - l.t / l.fade);
+        width *= alpha;
+      }
+      l.origin.toArray(f, at); f[at + 3] = width;
+      l.dir.toArray(f, at + 4); f[at + 7] = l.length;
+      l.color.toArray(f, at + 8); f[at + 11] = alpha;
+      f[at + 12] = warn;
+    }
+    uploadPrefix(this.data, n * this.data.stride);
   }
 
   _world(p) {
@@ -460,14 +493,14 @@ export class Lasers {
   /** Remove a beam and always silence its hum. */
   _release(l) {
     if (l.humHandle) { l.humHandle.stop(); l.humHandle = null; }
-    this.parent.remove(l.mesh);
-    this.meshPool.push(l.mesh);
     l.dead = true;
   }
 
   clear() {
     for (const l of this.items) this._release(l);
     this.items.length = 0;
+    this.mesh.visible = false;
+    this.mesh.geometry.instanceCount = 0;
   }
 
   get firing() {

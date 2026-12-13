@@ -252,15 +252,21 @@ export function* pressure(g, level) {
 
 /** The full stage: waves with breathers, then the boss. Yields until the boss is defeated. */
 export function* stage(g, startAt = 0) {
-  for (let i = startAt; i < WAVES.length; i++) {
-    const w = WAVES[i];
+  const waves = g.waves ?? WAVES;
+  for (let i = startAt; i < waves.length; i++) {
+    const w = waves[i];
     g.beginWave(w);
     yield 2.0;
-    g.pressureTask = g.scheduler.start(pressure(g, w.id));
+    if (!g.stageIndex) g.pressureTask = g.scheduler.start(pressure(g, w.id));
     yield* w.script(g);
     if (g.pressureTask) { g.pressureTask.cancel(); g.pressureTask = null; }
     g.endWave(w);
-    yield 4.5; // breather
+    yield 3.2;
+    if (i < waves.length - 1) {
+      g.offerUpgrade(i);
+      yield () => g.state !== 'upgrade';
+    }
+    yield 1.3;
   }
   yield* bossFight(g);
 }

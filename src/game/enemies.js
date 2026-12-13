@@ -4,7 +4,7 @@ import { buildDart, buildBloom, buildLancer, buildCarrier, buildCapsule, buildMi
 import { cone, dirTo, fan, normalize, shell } from './patterns.js';
 import { COLORS } from './fx.js';
 import { difficulty } from './difficulty.js';
-import { SHAPE } from '../engine/billboards.js';
+import { SHAPE, uploadPrefix } from '../engine/billboards.js';
 const SHAPE_GLOW = SHAPE.GLOW;
 import { makeCanvas, drawText } from '../engine/text.js';
 
@@ -119,7 +119,7 @@ export class Enemy {
     }
     if (this.flash > 0) {
       this.flash -= dt;
-      if (this.hull) setFlash(this.hull.material, this.flash > 0 ? 0.85 : 0);
+      if (this.hull) setFlash(this.hull, this.flash > 0 ? 0.85 : 0);
     }
     this.tick && this.tick(dt);
     if (this.t > this.maxLife) this.remove(); // safety net
@@ -203,7 +203,7 @@ export function spawnFormation(game, count, makePath, duration, { spacing = 0.22
       const e = spawnDart(game, makePath(i), duration, opts);
       e.formation = form;
       form.members.push(e);
-    })());
+    })(), game.swarm);
   }
   return form;
 }
@@ -442,7 +442,7 @@ export function spawnMine(game, pos, opts = {}) {
 
 /** Curls in, flares its eye as a warning, then dashes straight at your ship. */
 export function spawnHornet(game, from, approach, opts = {}) {
-  const e = new Enemy(game, buildDart(), { hp: opts.hp ?? 2, radius: 0.02, score: 250, kind: 'hornet', contact: true });
+  const e = new Enemy(game, buildDart('hornet'), { hp: opts.hp ?? 2, radius: 0.02, score: 250, kind: 'hornet', contact: true });
   e.model.scale.setScalar(0.6);
   e.pos.copy(from);
   e.followPath([from, approach[0], approach[1]], (opts.travel ?? 2.2) * pace());
@@ -479,7 +479,7 @@ export function spawnHornet(game, from, approach, opts = {}) {
 
 /** Hops between random points around you with no fixed path, firing fans between hops. */
 export function spawnWraith(game, from, opts = {}) {
-  const e = new Enemy(game, buildDart(), { hp: opts.hp ?? 6, radius: 0.026, score: 400, kind: 'wraith' });
+  const e = new Enemy(game, buildDart('wraith'), { hp: opts.hp ?? 6, radius: 0.026, score: 400, kind: 'wraith' });
   e.model.scale.setScalar(0.8);
   e.pos.copy(from);
   e.setJink(0.015, 4);
@@ -611,11 +611,11 @@ export class Swarm {
       m.count = 0;
       game.arena.add(m);
     }
-    this.hull.setColorAt(0, new THREE.Color(1, 1, 1));
+    // Both layers follow the same transforms, so upload them once.
+    this.glow.instanceMatrix = this.hull.instanceMatrix;
     this.mites = [];
     this.capacity = count;
-    this._s = new THREE.Vector3();
-    this._c = new THREE.Color();
+    this._s = new THREE.Vector3(1, 1, 1);
   }
 
   /**
@@ -631,7 +631,7 @@ export class Swarm {
         sw._spawn(path, duration, spread, aimedShots > 0 && i % Math.max(1, Math.floor(count / aimedShots)) === 0);
         yield interval;
       }
-    })(this));
+    })(this), this);
   }
 
   _spawn(path, duration, spread, shooter) {
@@ -696,17 +696,12 @@ export class Swarm {
     const n = this.mites.length;
     for (let i = 0; i < n; i++) {
       const m = this.mites[i];
-      this._s.setScalar(1.0);
       _m.compose(m.pos, m.quat, this._s);
       this.hull.setMatrixAt(i, _m);
-      this.glow.setMatrixAt(i, _m);
-      this.hull.setColorAt(i, this._c.setRGB(1, 1, 1));
     }
     this.hull.count = n;
     this.glow.count = n;
-    this.hull.instanceMatrix.needsUpdate = true;
-    this.glow.instanceMatrix.needsUpdate = true;
-    if (this.hull.instanceColor) this.hull.instanceColor.needsUpdate = true;
+    uploadPrefix(this.hull.instanceMatrix, n * 16);
   }
 
   clear() {
@@ -738,7 +733,7 @@ function letterTexture(type, css) {
   return t;
 }
 
-const letterTex = {};
+const labels = {};
 
 export class Pickup {
   constructor(game, type, pos) {
@@ -748,8 +743,10 @@ export class Pickup {
     this.group = new THREE.Group();
     this.model = buildCapsule(def.color);
     this.group.add(this.model);
-    if (!letterTex[type]) letterTex[type] = letterTexture(type, def.css);
-    this.label = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex[type], depthWrite: false, transparent: true }));
+    labels[type] ??= new THREE.SpriteMaterial({
+      map: letterTexture(type, def.css), depthWrite: false, transparent: true, toneMapped: false,
+    });
+    this.label = new THREE.Sprite(labels[type]);
     this.label.scale.set(0.064, 0.024, 1);
     this.label.position.y = 0.036;
     this.group.add(this.label);

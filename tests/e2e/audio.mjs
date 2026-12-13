@@ -31,6 +31,7 @@ try {
   assert.equal(end.loops, 0, 'no loops left playing after the fight');
   assert.ok(leaks <= 1, 'loops track the beams that own them');
   assert.ok(maxVoices <= 40, 'voice count stays bounded');
+  assert.equal(await page.evaluate(() => window.__rift.game.music.stems.boss?.buffer?.numberOfChannels), 7, 'boss score rendered');
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('AUDIO OK');
 } catch (e) {

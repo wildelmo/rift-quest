@@ -39,8 +39,12 @@ export class AudioEngine {
     this.music = new Music();
     this.ctx = null;
     this.preparing = this.sfx.prepare().catch((e) => console.warn('sfx prepare failed', e));
-    // the soundtrack renders in the background; the live sequencer covers until it is ready
-    this.musicReady = this.preparing.then(() => this.music.prerender());
+    // Run the score worker while the effects render in Web Audio.
+    this.music.prerender();
+  }
+
+  get musicReady() {
+    return this.music.ready;
   }
 
   /** Call from a user gesture (button press). */
@@ -87,6 +91,12 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setTargetAtTime(this.silent ? 0 : 0.9, t, 0.03);
+  }
+
+  /** End a session. Temporary visibility changes only suspend the context. */
+  stop() {
+    this.music.stop();
+    this.sfx.stopAll();
   }
 
   tick() {

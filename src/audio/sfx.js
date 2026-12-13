@@ -72,21 +72,75 @@ function noise(ctx, out, { t = 0, dur, gain = 0.3, attack = 0.002, filter = 'ban
   return g;
 }
 
+// These colours are baked into the buffers. No waveshaper runs during play.
+// Round off the top of the impact noise after saturation, especially for close hits.
+function impact(ctx, out, drive) {
+  const ws = ctx.createWaveShaper();
+  ws.curve = distortionCurve(drive);
+  ws.oversample = '2x';
+  const rolloff = ctx.createBiquadFilter();
+  rolloff.frequency.value = 5100;
+  rolloff.Q.value = -3;
+  ws.connect(rolloff).connect(out);
+  return ws;
+}
+
+// The player and reward sounds share the same struck-glass colour as the score.
+function chime(ctx, out, f, t, gain, dur = 0.28) {
+  tone(ctx, out, { t, f0: f, dur, gain, attack: 0.004 });
+  tone(ctx, out, { t, f0: f * 2.006, dur: dur * 0.72, gain: gain * 0.38 });
+  tone(ctx, out, { t, f0: f * 3.01, dur: dur * 0.3, gain: gain * 0.15 });
+}
+
 const RECIPES = {
-  shot: [0.09, (c, o) => {
-    tone(c, o, { type: 'square', f0: 1900, f1: 650, dur: 0.07, gain: 0.16 });
-    tone(c, o, { type: 'triangle', f0: 3800, f1: 1400, dur: 0.05, gain: 0.1 });
+  shot: [0.105, (c, o) => {
+    tone(c, o, { type: 'triangle', f0: 1020, f1: 230, dur: 0.09, gain: 0.18 });
+    tone(c, o, { f0: 1910, f1: 570, dur: 0.05, gain: 0.085 });
+    noise(c, o, { dur: 0.041, gain: 0.13, f0: 4000, f1: 1200 });
   }],
-  hit: [0.06, (c, o) => {
-    tone(c, o, { f0: 2700, f1: 2300, dur: 0.04, gain: 0.25 });
-    tone(c, o, { f0: 4100, f1: 3600, dur: 0.03, gain: 0.15 });
-    noise(c, o, { dur: 0.02, gain: 0.25, filter: 'highpass', f0: 3000 });
+  // The low deflector sweep opens the window. Only a successful return
+  // adds the bright octave snap. The wing has its own descending answer.
+  parry: [0.36, (c, o) => {
+    tone(c, o, { type: 'triangle', f0: 148, f1: 1175, dur: 0.31, gain: 0.29, attack: 0.012 });
+    tone(c, o, { f0: 294, f1: 588, dur: 0.33, gain: 0.14, attack: 0.068 });
+    noise(c, o, { f0: 420, f1: 2800, dur: 0.25, gain: 0.21, attack: 0.04, release: 'lin' });
   }],
-  tink: [0.3, (c, o) => {
-    tone(c, o, { f0: 3150, dur: 0.25, gain: 0.18 });
-    tone(c, o, { f0: 4730, dur: 0.18, gain: 0.12 });
-    tone(c, o, { f0: 6890, dur: 0.12, gain: 0.08 });
-    noise(c, o, { dur: 0.015, gain: 0.3, filter: 'highpass', f0: 5000 });
+  reflect: [0.48, (c, o) => {
+    noise(c, o, { f0: 4200, f1: 1150, dur: 0.09, gain: 0.34 });
+    tone(c, o, { f0: 2610, f1: 880, dur: 0.062, gain: 0.16 });
+    chime(c, o, 587, 0, 0.24, 0.28);
+    chime(c, o, 1175, 0.043, 0.22, 0.39);
+  }],
+  guard: [0.38, (c, o) => {
+    tone(c, o, { type: 'triangle', f0: 1320, f1: 330, dur: 0.12, gain: 0.21 });
+    noise(c, o, { f0: 1880, f1: 880, dur: 0.085, gain: 0.22 });
+    chime(c, o, 440, 0.025, 0.19, 0.21);
+    chime(c, o, 294, 0.092, 0.21, 0.27);
+  }],
+  // One longer, deeper pass every sixth volley. The playback path is
+  // as cheap as a regular shot, even with every upgrade active.
+  lance: [0.23, (c, o) => {
+    tone(c, o, { f0: 440, f1: 96, dur: 0.21, gain: 0.31 });
+    tone(c, o, { type: 'triangle', f0: 1830, f1: 290, dur: 0.16, gain: 0.18 });
+    noise(c, o, { f0: 2800, f1: 920, dur: 0.14, gain: 0.16 });
+  }],
+  upgrade: [1.05, (c, o) => {
+    // Open fifths leave space for either stage's major or minor third.
+    [294, 440, 587, 659, 880, 1175].forEach((f, i) => {
+      chime(c, o, f, [0, 0.052, 0.104, 0.21, 0.262, 0.314][i], i === 5 ? 0.25 : 0.19, 0.62);
+    });
+    tone(c, o, { f0: 147, f1: 294, dur: 0.48, gain: 0.19, attack: 0.04 });
+  }],
+  hit: [0.085, (c, o) => {
+    tone(c, o, { f0: 1170, f1: 680, dur: 0.067, gain: 0.21 });
+    tone(c, o, { f0: 2670, f1: 2130, dur: 0.035, gain: 0.16 });
+    noise(c, o, { dur: 0.04, gain: 0.29, f0: 3200, f1: 1100, q: 0.75 });
+  }],
+  tink: [0.28, (c, o) => {
+    for (const [f0, dur, gain] of [[1720, 0.24, 0.16], [2570, 0.18, 0.12], [3940, 0.11, 0.07]]) {
+      tone(c, o, { f0, dur, gain });
+    }
+    noise(c, o, { dur: 0.018, gain: 0.22, f0: 3500 });
   }],
   pop: [0.45, (c, o) => {
     noise(c, o, { dur: 0.32, gain: 0.55, f0: 2600, f1: 380, q: 0.7 });
@@ -94,99 +148,85 @@ const RECIPES = {
     for (let i = 0; i < 6; i++) noise(c, o, { t: 0.04 + i * 0.045 + Math.random() * 0.02, dur: 0.012, gain: 0.25, filter: 'highpass', f0: 2500 });
   }],
   boom: [1.3, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(6);
-    ws.connect(o);
+    const ws = impact(c, o, 6);
     noise(c, ws, { dur: 1.1, gain: 0.7, filter: 'lowpass', f0: 4000, f1: 160, q: 0.5 });
     tone(c, ws, { f0: 140, f1: 32, dur: 0.7, gain: 0.9 });
     for (let i = 0; i < 10; i++) noise(c, o, { t: 0.05 + Math.random() * 0.6, dur: 0.02, gain: 0.18, filter: 'highpass', f0: 2000 });
   }],
   bigboom: [3.4, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(10);
-    ws.connect(o);
+    const ws = impact(c, o, 10);
     noise(c, ws, { dur: 3.2, gain: 0.8, filter: 'lowpass', f0: 6000, f1: 90, q: 0.4 });
     tone(c, ws, { f0: 90, f1: 22, dur: 2.2, gain: 1.0 });
     tone(c, ws, { type: 'sawtooth', f0: 220, f1: 30, dur: 1.6, gain: 0.25 });
     for (let i = 0; i < 40; i++) noise(c, o, { t: 0.05 + Math.random() * 2.4, dur: 0.015 + Math.random() * 0.03, gain: 0.12 + Math.random() * 0.15, filter: 'highpass', f0: 1500 + Math.random() * 3000 });
   }],
-  graze: [0.03, (c, o) => {
-    tone(c, o, { f0: 6200, f1: 5200, dur: 0.018, gain: 0.12 });
-    tone(c, o, { f0: 9300, dur: 0.012, gain: 0.06 });
+  graze: [0.12, (c, o) => {
+    // A fast, airy Doppler pass in the gap between the shot and the snare.
+    noise(c, o, { dur: 0.088, gain: 0.17, f0: 3800, f1: 860, attack: 0.013 });
+    tone(c, o, { f0: 2300, f1: 1250, t: 0.008, dur: 0.079, gain: 0.071 });
   }],
-  powerup: [0.7, (c, o) => {
-    const notes = [523, 659, 784, 1047, 1319, 1568];
-    notes.forEach((f, i) => {
-      tone(c, o, { type: 'square', f0: f, dur: 0.12, t: i * 0.055, gain: 0.12 });
-      tone(c, o, { type: 'sine', f0: f * 2, dur: 0.25, t: i * 0.055, gain: 0.07 });
-    });
+  powerup: [0.8, (c, o) => {
+    [440, 587, 698, 659, 880, 1175].forEach((f, i) => chime(c, o, f, i * 0.062, 0.21, 0.39));
   }],
   drop: [0.8, (c, o) => {
-    tone(c, o, { type: 'triangle', f0: 880, dur: 0.6, gain: 0.25 });
-    tone(c, o, { type: 'sine', f0: 1320, dur: 0.5, t: 0.06, gain: 0.18 });
-    tone(c, o, { type: 'sine', f0: 1760, dur: 0.4, t: 0.12, gain: 0.12 });
+    [880, 1175, 1319].forEach((f, i) => chime(c, o, f, i * 0.085, 0.23 - i * 0.02, 0.53));
   }],
   wave: [1.1, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(4);
-    ws.connect(o);
+    const ws = impact(c, o, 4);
     tone(c, ws, { type: 'sawtooth', f0: 420, f1: 60, dur: 0.75, gain: 0.35 });
     noise(c, ws, { dur: 0.9, gain: 0.6, f0: 6000, f1: 300, q: 1.2 });
     tone(c, ws, { f0: 110, f1: 30, dur: 0.6, gain: 0.8 });
   }],
   bomb: [2.6, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(5);
-    ws.connect(o);
+    const ws = impact(c, o, 5);
     // reverse swell
-    const g = noise(c, o, { dur: 0.45, gain: 0.5, attack: 0.4, filter: 'bandpass', f0: 400, f1: 4000, q: 0.8, release: 'lin' });
-    void g;
+    noise(c, o, { dur: 0.45, gain: 0.5, attack: 0.4, filter: 'bandpass', f0: 400, f1: 4000, q: 0.8, release: 'lin' });
     noise(c, ws, { t: 0.42, dur: 2.0, gain: 0.8, filter: 'lowpass', f0: 5000, f1: 120, q: 0.4 });
     tone(c, ws, { t: 0.42, f0: 160, f1: 25, dur: 1.4, gain: 0.9 });
     for (let i = 0; i < 6; i++) tone(c, o, { t: 0.45 + i * 0.03, f0: 1200 + i * 400, f1: 3000 + i * 600, dur: 1.2, gain: 0.04 });
   }],
   death: [1.5, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(12);
-    ws.connect(o);
+    const ws = impact(c, o, 12);
     noise(c, ws, { dur: 0.9, gain: 0.7, filter: 'lowpass', f0: 3000, f1: 200 });
     tone(c, ws, { type: 'sawtooth', f0: 600, f1: 40, dur: 1.2, gain: 0.35 });
     tone(c, o, { type: 'square', f0: 1200, f1: 80, dur: 0.8, gain: 0.08 });
   }],
   warning: [1.25, (c, o) => {
+    // Semitone alarm. The second pulse lands on the Gyre's Eb.
     for (let k = 0; k < 2; k++) {
       const t = k * 0.6;
-      for (const [f, ty, g] of [[233, 'sawtooth', 0.22], [466, 'square', 0.1], [117, 'sawtooth', 0.2]]) {
+      const root = k ? 155.56 : 146.83;
+      for (const [f, gain] of [[root * 0.999, 0.15], [root * 2.005, 0.18], [root * 3, 0.09]]) {
         const osc = c.createOscillator();
-        osc.type = ty;
-        osc.frequency.setValueAtTime(f, t);
-        osc.frequency.linearRampToValueAtTime(f * 1.06, t + 0.45);
-        const gg = c.createGain();
-        env(gg.gain, t, [[0, 0], [0.03, g], [0.4, g], [0.5, 0]]);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f * 0.91, t);
+        osc.frequency.exponentialRampToValueAtTime(f, t + 0.09);
+        const g = c.createGain();
+        env(g.gain, t, [[0, 0], [0.038, gain], [0.36, gain * 0.85], [0.54, 0]]);
         const lp = c.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.value = 1800;
-        osc.connect(lp).connect(gg).connect(o);
+        lp.frequency.value = 1640;
+        osc.connect(lp).connect(g).connect(o);
         osc.start(t);
         osc.stop(t + 0.55);
       }
     }
   }],
   laserCharge: [0.9, (c, o) => {
-    tone(c, o, { f0: 260, f1: 2200, dur: 0.85, gain: 0.16, attack: 0.6, curve: 'exp' });
-    tone(c, o, { type: 'square', f0: 130, f1: 1100, dur: 0.85, gain: 0.05, attack: 0.6 });
+    tone(c, o, { f0: 294, f1: 1960, dur: 0.85, gain: 0.17, attack: 0.59 });
+    tone(c, o, { type: 'triangle', f0: 147, f1: 980, dur: 0.85, gain: 0.09, attack: 0.59 });
+    noise(c, o, { f0: 820, f1: 3700, dur: 0.75, gain: 0.08, attack: 0.54 });
   }],
   laserHum: [1.0, (c, o) => {
-    // loopable: integer cycles of 55Hz family
-    for (const [f, ty, g] of [[110, 'sawtooth', 0.18], [165, 'sawtooth', 0.12], [55, 'square', 0.12], [880, 'sine', 0.04]]) {
+    // Integer cycles close the loop. The two middle partials beat twice a
+    // second, keeping the sustained warning audible without a sharp buzz.
+    for (const [f, gain] of [[73, 0.14], [146, 0.12], [148, 0.07], [294, 0.07], [880, 0.031]]) {
       const osc = c.createOscillator();
-      osc.type = ty;
       osc.frequency.value = f;
-      const gg = c.createGain();
-      gg.gain.value = g;
-      osc.connect(gg).connect(o);
+      const g = c.createGain();
+      g.gain.value = gain;
+      osc.connect(g).connect(o);
       osc.start(0);
-      osc.stop(1.0);
+      osc.stop(1);
     }
   }],
   enemyShot: [0.12, (c, o) => {
@@ -206,54 +246,60 @@ const RECIPES = {
     noise(c, o, { dur: 0.4, gain: 0.08, filter: 'highpass', f0: 7000 });
   }],
   shieldBreak: [0.8, (c, o) => {
-    for (let i = 0; i < 14; i++) tone(c, o, { t: Math.random() * 0.3, f0: 2000 + Math.random() * 6000, dur: 0.15 + Math.random() * 0.3, gain: 0.07 });
+    for (let i = 0; i < 14; i++) tone(c, o, { t: Math.random() * 0.3, f0: 1600 + Math.random() * 3200, dur: 0.15 + Math.random() * 0.3, gain: 0.07 });
     noise(c, o, { dur: 0.5, gain: 0.35, filter: 'highpass', f0: 3000, f1: 1200 });
   }],
-  ui: [0.08, (c, o) => {
-    tone(c, o, { type: 'square', f0: 1320, dur: 0.05, gain: 0.1 });
-    tone(c, o, { type: 'square', f0: 1980, t: 0.03, dur: 0.04, gain: 0.08 });
+  ui: [0.12, (c, o) => {
+    chime(c, o, 1175, 0, 0.119, 0.096);
+    noise(c, o, { dur: 0.018, gain: 0.09, f0: 2400 });
   }],
-  grab: [0.25, (c, o) => {
-    tone(c, o, { type: 'triangle', f0: 400, f1: 900, dur: 0.12, gain: 0.25 });
-    tone(c, o, { f0: 1800, t: 0.06, dur: 0.15, gain: 0.12 });
+  grab: [0.42, (c, o) => {
+    tone(c, o, { type: 'triangle', f0: 147, f1: 587, dur: 0.18, gain: 0.3, attack: 0.022 });
+    chime(c, o, 587, 0.043, 0.18);
+    chime(c, o, 880, 0.085, 0.14);
   }],
-  release: [0.25, (c, o) => {
-    tone(c, o, { type: 'triangle', f0: 900, f1: 380, dur: 0.18, gain: 0.22 });
+  release: [0.35, (c, o) => {
+    tone(c, o, { type: 'triangle', f0: 587, f1: 147, dur: 0.29, gain: 0.19, attack: 0.015 });
+    chime(c, o, 440, 0.045, 0.13);
   }],
-  coin: [0.07, (c, o) => {
-    tone(c, o, { f0: 1760, dur: 0.05, gain: 0.08 });
-    tone(c, o, { f0: 2640, t: 0.02, dur: 0.04, gain: 0.06 });
+  coin: [0.145, (c, o) => {
+    chime(c, o, 1175, 0, 0.096, 0.125);
   }],
-  extend: [0.9, (c, o) => {
-    [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(c, o, { type: 'square', f0: f, t: i * 0.08, dur: 0.2, gain: 0.1 }));
+  extend: [1.1, (c, o) => {
+    [587, 740, 880, 1175, 1480].forEach((f, i) => chime(c, o, f, i * 0.094, 0.174, 0.58));
   }],
   armorBreak: [0.9, (c, o) => {
-    const ws = c.createWaveShaper();
-    ws.curve = distortionCurve(8);
-    ws.connect(o);
+    const ws = impact(c, o, 8);
     noise(c, ws, { dur: 0.6, gain: 0.6, filter: 'bandpass', f0: 1800, f1: 300, q: 0.6 });
     for (let i = 0; i < 8; i++) tone(c, o, { t: Math.random() * 0.2, f0: 900 + Math.random() * 2500, dur: 0.3, gain: 0.06 });
     tone(c, ws, { f0: 180, f1: 40, dur: 0.5, gain: 0.7 });
   }],
-  thrum: [1.6, (c, o) => {
-    // low mechanical pulse for boss presence
-    tone(c, o, { type: 'sawtooth', f0: 55, f1: 50, dur: 1.4, gain: 0.25, attack: 0.3 });
-    noise(c, o, { dur: 1.2, gain: 0.2, filter: 'lowpass', f0: 250, f1: 120, attack: 0.3 });
+  thrum: [2.25, (c, o) => {
+    for (const [f0, gain] of [[73.4, 0.4], [110, 0.22], [146.8, 0.2], [149.5, 0.14]]) {
+      tone(c, o, { type: 'triangle', f0, f1: f0 * 0.88, dur: 2.1, gain, attack: 0.34 });
+    }
+    noise(c, o, { dur: 1.8, gain: 0.35, filter: 'lowpass', f0: 1260, f1: 160, attack: 0.28 });
   }],
 };
 
 // Per-sound concurrency caps (default DEFAULT_LIMIT).
-const LIMITS = { shot: 3, hit: 3, tink: 2, graze: 2, coin: 3, enemyShot: 3, enemyShotBig: 2, pop: 4, boom: 3, laserHum: 3, laserCharge: 3, armorBreak: 2 };
+const LIMITS = { parry: 1, reflect: 1, guard: 1, upgrade: 1, lance: 2, shot: 3, hit: 3, tink: 2, graze: 2, coin: 3, enemyShot: 3, enemyShotBig: 2, pop: 4, boom: 3, laserHum: 3, laserCharge: 3, armorBreak: 2 };
 const DEFAULT_LIMIT = 3;
 // The Quest's audio thread is the bottleneck: cap total simultaneous voices. (HRTF panning is
 // not used at all: it is the most expensive node there is.)
 const MAX_VOICES = 20;
 // Frequent, tiny sounds: no panner, no reverb send, and a floor on how often each can retrigger.
-const LEAN_GAP = { shot: 0.055, hit: 0.06, graze: 0.09, coin: 0.08, tink: 0.07, enemyShot: 0.1, ui: 0.04 };
+const LEAN_GAP = { lance: 0.12, shot: 0.055, hit: 0.06, graze: 0.09, coin: 0.08, tink: 0.07, enemyShot: 0.1, ui: 0.04 };
 // Reverb sends are shared buses at fixed levels rather than a new gain node per sound.
 const REVERB_LEVELS = [0.15, 0.3, 0.5, 0.7, 0.9];
-// Sounds that may exceed the voice cap (rare, important).
-const PRIORITY = new Set(['bigboom', 'death', 'bomb', 'warning', 'powerup', 'extend', 'shieldBreak', 'grab', 'ui']);
+// Reserve a few slots for alerts and direct input on crowded frames.
+const PRIORITY_SLOTS = 3;
+// Trim saturated transients before they reach the shared limiter.
+const TRIM = { bigboom: 0.68, boom: 0.8, bomb: 0.8, death: 0.69, armorBreak: 0.74 };
+// Keep rewards in key. Stars in one chain climb D minor pentatonic.
+const TUNED = new Set(['parry', 'reflect', 'guard', 'upgrade', 'ui', 'grab', 'release', 'powerup', 'drop', 'extend', 'warning']);
+const COIN_RATES = [1, 2 ** (3 / 12), 2 ** (5 / 12), 2 ** (7 / 12), 2 ** (10 / 12), 2];
+const PRIORITY = new Set(['parry', 'reflect', 'guard', 'upgrade', 'bigboom', 'death', 'bomb', 'warning', 'laserCharge', 'powerup', 'extend', 'shieldBreak', 'grab', 'ui']);
 
 export class Sfx {
   constructor() {
@@ -262,7 +308,7 @@ export class Sfx {
     this.ready = false;
     this.active = {};
     this.lastPlay = {};
-    this.voices = 0;
+    this.sounds = new Set();
     this.loops = new Set();
     this.volume = 1; // the player's EFFECTS volume (applied on the output node)
   }
@@ -359,17 +405,23 @@ export class Sfx {
     const now = this.ctx.currentTime;
     const lean = name in LEAN_GAP;
     const minGap = Math.max(opts.minGap ?? 0.025, lean ? LEAN_GAP[name] : 0);
-    if (this.lastPlay[name] && now - this.lastPlay[name] < minGap) return null;
+    const elapsed = now - (this.lastPlay[name] ?? -Infinity);
+    if (elapsed < minGap) return null;
     const limit = LIMITS[name] ?? DEFAULT_LIMIT;
     if ((this.active[name] || 0) >= limit) return null;
-    if (this.voices >= MAX_VOICES && !PRIORITY.has(name)) return null;
+    if (this.voices >= MAX_VOICES - (PRIORITY.has(name) ? 0 : PRIORITY_SLOTS)) return null;
+    let rate = 1;
+    if (name === 'coin') {
+      this.coinStep = elapsed < 0.32 ? (this.coinStep + 1) % COIN_RATES.length : 0;
+      rate = COIN_RATES[this.coinStep];
+    }
     this.lastPlay[name] = now;
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffers[name];
-    const jitter = opts.rateJitter ?? 0.04;
-    src.playbackRate.value = (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * jitter);
+    const jitter = opts.rateJitter ?? (name === 'coin' || TUNED.has(name) ? 0 : 0.04);
+    src.playbackRate.value = (opts.rate ?? rate) * (1 + (Math.random() * 2 - 1) * jitter);
     const g = this.ctx.createGain();
-    g.gain.value = opts.vol ?? 1;
+    g.gain.value = (opts.vol ?? 1) * (TRIM[name] ?? 1);
     src.connect(g);
     let tail = g;
     if (pos && !lean) {
@@ -386,15 +438,36 @@ export class Sfx {
       tail.connect(this.sends[best]);
     }
     this.active[name] = (this.active[name] || 0) + 1;
-    this.voices++;
-    src.onended = () => {
-      this.active[name]--;
-      this.voices--;
-      try { src.disconnect(); g.disconnect(); tail.disconnect(); } catch { /* already gone */ }
-    };
+    const sound = { name, src, gain: g, panner: tail !== g ? tail : null };
+    this.sounds.add(sound);
+    src.onended = () => this._release(sound);
     if (opts.loop) src.loop = true;
     src.start(now + (opts.delay ?? 0));
-    return { src, gain: g, panner: tail !== g ? tail : null };
+    return sound;
+  }
+
+  get voices() {
+    return this.sounds.size;
+  }
+
+  _release(sound) {
+    if (!this.sounds.delete(sound)) return;
+    this.active[sound.name]--;
+    sound.src.onended = null;
+    sound.src.disconnect();
+    sound.gain.disconnect();
+    sound.panner?.disconnect();
+  }
+
+  // Suspend freezes sources and their scheduled fades. Stop and disconnect
+  // them first so the next session doesn't replay the end of the last one.
+  stopAll() {
+    this.stopAllLoops();
+    for (const sound of this.sounds) {
+      sound.src.stop();
+      this._release(sound);
+    }
+    this.lastPlay = {};
   }
 
   /**

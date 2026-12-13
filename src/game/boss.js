@@ -15,6 +15,7 @@ import { COLORS } from './fx.js';
 export const BOSS_HP = { pod: 200, emitter: 340, core: 1100 };
 export const APERTURE_HIT_ANGLE = 0.25;
 export const EYE_CONE = 0.16;
+export const GUIDE_ANGLE = EYE_CONE * 0.85;
 export const RINGS = { inner: 0.31, mid: 0.48, outer: 0.68, shell: 0.2 };
 
 // Where escorts hold station: the Gyre's flanks, between it and the player (arena-local).
@@ -226,8 +227,8 @@ export class Gyre {
   }
 
   /** Targetable parts right now. */
-  targets() {
-    return this.parts.filter((p) => p.alive && p.vulnerable);
+  appendTargets(out) {
+    for (const part of this.parts) if (part.alive && part.vulnerable) out.push(part);
   }
 
   /** Health fraction of the current phase (for the HUD bar) and overall progress. */
@@ -809,7 +810,7 @@ export class Gyre {
         p.flash -= dt;
         const on = p.flash > 0;
         const hull = p.model?.userData.hull;
-        if (hull) setFlash(hull.material, on ? 0.75 : 0);
+        if (hull) setFlash(hull, on ? 0.75 : 0);
         if (p.kind === 'core') this.core.scale.multiplyScalar(on ? 1.06 : 1);
       }
     }
@@ -891,15 +892,33 @@ export class Gyre {
     return null;
   }
 
-  /** Is the given arena-local point inside the eye (useful for hints / bot)? */
+  /** Mouse and touch have no independent yaw or pitch. As the ship enters
+   * the guide, turn its actual nose toward the core. Shots still have to
+   * travel through the moving aperture, with no changes to hit detection. */
+  steerPointer(pos, quat) {
+    if (this.phase !== 'heart' || !this.capOff) return;
+    const alignment = _v.copy(pos).sub(this.root.position).normalize().dot(this.eyeDir);
+    const blend = THREE.MathUtils.smoothstep(alignment, Math.cos(APERTURE_HIT_ANGLE), Math.cos(GUIDE_ANGLE));
+    if (blend <= 0) return;
+    _m.lookAt(pos, this.root.position, _v2.set(0, 1, 0));
+    quat.slerp(_q.setFromRotationMatrix(_m), blend);
+  }
+
+  /** Is the given arena-local point inside the flight guide? */
   inEye(p) {
-    return inAperture(p.x, p.y, p.z, this.root.position.x, this.root.position.y, this.root.position.z, this.eyeDir.x, this.eyeDir.y, this.eyeDir.z, EYE_CONE * 0.85);
+    return inAperture(p.x, p.y, p.z, this.root.position.x, this.root.position.y, this.root.position.z, this.eyeDir.x, this.eyeDir.y, this.eyeDir.z, GUIDE_ANGLE);
   }
 
   dispose() {
     this._newOwner();
     this.game.arena.remove(this.root);
     this.game.arena.remove(this.eye);
+    // Only these effects belong to a single fight. Hull meshes and flare maps are shared.
+    this.eye.geometry.dispose();
+    this.eyeMat.dispose();
+    this.arcs.geometry.dispose();
+    this.arcs.material.dispose();
+    this.flare.material.dispose();
     this.alive = false;
   }
 }

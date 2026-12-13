@@ -4,10 +4,13 @@ import * as THREE from 'three';
 // lights. Generated once on a canvas and shared by every ship, so nothing has to be downloaded.
 //   map           - detail albedo (multiplies each part's tint)
 //   normalMap     - panel seams, rivets and vents catch the light
-//   roughnessMap  - green = roughness, blue = metalness (three.js channel convention)
+//   roughnessMap  - green = roughness. Metalness comes from the hull paint.
 //   emissiveMap   - sparse status lights and window strips
 
-const SIZE = 1024;
+// Draw the plates in design units, but keep the four repeating atlases at
+// 512². Even at arm's length, a ship rarely fills more than a few hundred pixels.
+const GRID = 1024;
+const SIZE = 512;
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -34,10 +37,11 @@ export function hullTextures() {
   const R = rng(9137);
   const height = canvas(), albedo = canvas(), rough = canvas(), glow = canvas();
   const H = height.getContext('2d'), A = albedo.getContext('2d'), M = rough.getContext('2d'), E = glow.getContext('2d');
-  H.fillStyle = '#808080'; H.fillRect(0, 0, SIZE, SIZE);
-  A.fillStyle = '#d6d6d6'; A.fillRect(0, 0, SIZE, SIZE);
-  M.fillStyle = 'rgb(0,110,200)'; M.fillRect(0, 0, SIZE, SIZE);
-  E.fillStyle = '#000'; E.fillRect(0, 0, SIZE, SIZE);
+  for (const ctx of [H, A, M, E]) ctx.scale(SIZE / GRID, SIZE / GRID);
+  H.fillStyle = '#808080'; H.fillRect(0, 0, GRID, GRID);
+  A.fillStyle = '#d6d6d6'; A.fillRect(0, 0, GRID, GRID);
+  M.fillStyle = 'rgb(0,110,0)'; M.fillRect(0, 0, GRID, GRID);
+  E.fillStyle = '#000'; E.fillRect(0, 0, GRID, GRID);
 
   // --- recursive panel split
   const panels = [];
@@ -52,28 +56,28 @@ export function hullTextures() {
       split(x, y, w, s, depth + 1); split(x, y + s, w, h - s, depth + 1);
     }
   };
-  split(0, 0, SIZE, SIZE, 0);
+  split(0, 0, GRID, GRID, 0);
 
   for (const p of panels) {
     const lift = 118 + Math.floor(R() * 30);
-    const tone = 190 + Math.floor(R() * 50);
-    const r = 70 + Math.floor(R() * 90), metal = 140 + Math.floor(R() * 100);
+    const tone = 212 + Math.floor(R() * 42);
+    const r = 70 + Math.floor(R() * 65);
     // panel body
     H.fillStyle = `rgb(${lift},${lift},${lift})`;
     H.fillRect(p.x + 3, p.y + 3, p.w - 6, p.h - 6);
     A.fillStyle = `rgb(${tone},${tone},${tone})`;
     A.fillRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
-    M.fillStyle = `rgb(0,${r},${metal})`;
+    M.fillStyle = `rgb(0,${r},0)`;
     M.fillRect(p.x + 2, p.y + 2, p.w - 4, p.h - 4);
     // bevelled edge highlight
     H.strokeStyle = `rgb(${lift + 25},${lift + 25},${lift + 25})`;
     H.lineWidth = 2;
     H.strokeRect(p.x + 5, p.y + 5, p.w - 10, p.h - 10);
     // seam (dark groove) around every panel
-    A.strokeStyle = 'rgb(55,55,60)';
+    A.strokeStyle = 'rgb(87,87,92)';
     A.lineWidth = 3;
     A.strokeRect(p.x + 1.5, p.y + 1.5, p.w - 3, p.h - 3);
-    H.strokeStyle = 'rgb(20,20,20)';
+    H.strokeStyle = 'rgb(36,36,36)';
     H.lineWidth = 4;
     H.strokeRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2);
 
@@ -90,8 +94,8 @@ export function hullTextures() {
       const vw = (p.w - 30) / n;
       for (let i = 0; i < n; i++) {
         const x = p.x + 15 + i * vw;
-        H.fillStyle = 'rgb(25,25,25)'; H.fillRect(x, p.y + p.h * 0.3, vw * 0.5, p.h * 0.4);
-        A.fillStyle = 'rgb(40,40,44)'; A.fillRect(x, p.y + p.h * 0.3, vw * 0.5, p.h * 0.4);
+        H.fillStyle = 'rgb(65,65,65)'; H.fillRect(x, p.y + p.h * 0.3, vw * 0.5, p.h * 0.4);
+        A.fillStyle = 'rgb(80,80,88)'; A.fillRect(x, p.y + p.h * 0.3, vw * 0.5, p.h * 0.4);
       }
     } else if (roll < 0.58 && p.w > 50 && p.h > 50) {
       // raised inner plate with bolts
@@ -127,20 +131,27 @@ export function hullTextures() {
   }
 
   // --- wear: grime gradients, scratches, chipped edges
-  for (let i = 0; i < 900; i++) {
-    const x = R() * SIZE, y = R() * SIZE, r = 2 + R() * 22;
+  for (let i = 0; i < 320; i++) {
+    const x = R() * GRID, y = R() * GRID, r = 2 + R() * 22;
     const g = A.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(30,26,22,${0.05 + R() * 0.12})`);
+    g.addColorStop(0, `rgba(30,26,22,${0.02 + R() * 0.06})`);
     g.addColorStop(1, 'rgba(30,26,22,0)');
     A.fillStyle = g; A.fillRect(x - r, y - r, r * 2, r * 2);
-    M.fillStyle = `rgba(0,${150 + R() * 80},${60 + R() * 60},0.15)`; M.fillRect(x - r * 0.5, y - r * 0.5, r, r);
+    M.fillStyle = `rgba(0,${150 + R() * 80},0,0.15)`; M.fillRect(x - r * 0.5, y - r * 0.5, r, r);
   }
   for (let i = 0; i < 240; i++) {
-    const x = R() * SIZE, y = R() * SIZE, a = R() * Math.PI, l = 6 + R() * 40;
+    const x = R() * GRID, y = R() * GRID, a = R() * Math.PI, l = 6 + R() * 40;
     A.strokeStyle = `rgba(255,255,255,${0.08 + R() * 0.18})`; A.lineWidth = 1;
     A.beginPath(); A.moveTo(x, y); A.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); A.stroke();
-    M.strokeStyle = 'rgba(0,60,255,0.4)'; M.lineWidth = 1;
+    M.strokeStyle = 'rgba(0,60,0,0.4)'; M.lineWidth = 1;
     M.beginPath(); M.moveTo(x, y); M.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); M.stroke();
+  }
+
+  // A clean paint swatch at (1/32, 31/32) keeps panel vents off cockpit glass
+  // and racing stripes without a separate material or draw call.
+  for (const [ctx, swatch] of [[A, '#f4f4f4'], [H, '#808080'], [M, '#003e00'], [E, '#000']]) {
+    ctx.fillStyle = swatch;
+    ctx.fillRect(0, 0, 64, 64);
   }
 
   // --- normal map from height (Sobel)
@@ -148,7 +159,7 @@ export function hullTextures() {
   const nimg = new ImageData(SIZE, SIZE);
   const nd = nimg.data;
   const hAt = (x, y) => hd[(((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)) * 4] / 255;
-  const strength = 3.2;
+  const strength = 1.9;
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
       const dx = (hAt(x + 1, y - 1) + 2 * hAt(x + 1, y) + hAt(x + 1, y + 1)) - (hAt(x - 1, y - 1) + 2 * hAt(x - 1, y) + hAt(x - 1, y + 1));
@@ -166,7 +177,7 @@ export function hullTextures() {
   const tex = (c, srgb) => {
     const t = new THREE.CanvasTexture(c);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
+    t.anisotropy = 2;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     return t;
   };
@@ -191,10 +202,18 @@ function rivet(H, A, x, y) {
 export function boxUVs(geo, uvPerMetre) {
   const pos = geo.getAttribute('position');
   const uv = new Float32Array(pos.count * 2);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  if (geo.userData.polished) {
+    for (let i = 0; i < uv.length; i += 2) {
+      uv[i] = 1 / 32;
+      uv[i + 1] = 31 / 32;
+    }
+    return geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const n = new THREE.Vector3(), edge = new THREE.Vector3();
   for (let i = 0; i < pos.count; i += 3) {
     a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
-    n.subVectors(c, b).cross(a.clone().sub(b));
+    n.subVectors(c, b).cross(edge.subVectors(a, b));
     const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
     for (let k = 0; k < 3; k++) {
       const p = k === 0 ? a : k === 1 ? b : c;

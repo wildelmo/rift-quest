@@ -18,15 +18,16 @@ export function drawText(ctx, text, x, y, opts = {}) {
     weight = 800, color = '#ffffff', glow = '#33e1ff', outline = 'rgba(0,0,0,0.85)',
     align = 'center', italic = true, spacing = 0.06, outlineWidth = 0.16, baseline = 'middle', fit = 0,
   } = opts;
+  const font = opts.font ?? FONT;
   let size = opts.size ?? 64;
   ctx.save();
-  ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${FONT}`;
+  ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${font}`;
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(size * spacing)}px`;
   if (fit > 0) {
     const w = ctx.measureText(text).width;
     if (w > fit) {
       size = Math.floor(size * fit / w);
-      ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${FONT}`;
+      ctx.font = `${italic ? 'italic ' : ''}${weight} ${size}px ${font}`;
     }
   }
   ctx.textAlign = align;
@@ -43,8 +44,10 @@ export function drawText(ctx, text, x, y, opts = {}) {
     ctx.shadowBlur = size * 0.35;
   }
   ctx.fillStyle = color;
-  ctx.fillText(text, x, y);
-  ctx.shadowBlur = 0;
+  if (glow) {
+    ctx.fillText(text, x, y);
+    ctx.shadowBlur = 0;
+  }
   ctx.fillText(text, x, y);
   ctx.restore();
 }
@@ -73,6 +76,25 @@ export class TextPanel {
 
   commit() {
     this.texture.needsUpdate = true;
+  }
+
+  // Desktop panels face the camera exactly. Bilinear filtering preserves
+  // their small type and skips mip generation on every status update. In XR
+  // keep mipmaps and anisotropy for stable text at oblique viewing angles.
+  setScreenAligned(aligned) {
+    const t = this.texture;
+    if (t.generateMipmaps === !aligned) return;
+    t.generateMipmaps = !aligned;
+    t.minFilter = aligned ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    t.anisotropy = aligned ? 1 : 4;
+    t.needsUpdate = true;
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+    this.texture.dispose();
   }
 
   set opacity(v) {

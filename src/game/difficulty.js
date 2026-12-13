@@ -21,7 +21,7 @@ export const ORDER = ['easy', 'normal', 'hard'];
 let current = DIFFICULTIES.normal;
 try {
   const saved = typeof localStorage !== 'undefined' && localStorage.getItem('rift.difficulty');
-  if (saved && DIFFICULTIES[saved]) current = DIFFICULTIES[saved];
+  if (ORDER.includes(saved)) current = DIFFICULTIES[saved];
 } catch { /* storage unavailable */ }
 
 export function difficulty() {
@@ -29,7 +29,7 @@ export function difficulty() {
 }
 
 export function setDifficulty(key) {
-  if (!DIFFICULTIES[key]) return current;
+  if (!ORDER.includes(key)) return current;
   current = DIFFICULTIES[key];
   try { localStorage.setItem('rift.difficulty', key); } catch { /* storage unavailable */ }
   return current;

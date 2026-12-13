@@ -7,6 +7,11 @@ import { EnemyBullets, Lasers } from './bullets.js';
 import { Ship, PlayerShots, SHIP } from './player.js';
 import { Swarm, Pickup, chooseCapsule, CAPSULES, MAX_BOMBS } from './enemies.js';
 import { Gyre } from './boss.js';
+import { Helix } from './helix.js';
+import { SOLAR_WAVES } from './solar.js';
+import { deflectDrill } from './drill.js';
+import { Deflector } from './deflector.js';
+import { GuardWing, choicesFor } from './mods.js';
 import { Hud, fmt } from './hud.js';
 import { stage, WAVES } from './stage.js';
 import { PALETTE } from './models.js';
@@ -14,6 +19,7 @@ import { Screens } from './screens.js';
 import { Menu, ChoiceBar } from './menu.js';
 import { difficulty, nextDifficulty, setDifficulty } from './difficulty.js';
 import { loadAudioSettings, saveAudioSettings } from '../audio/settings.js';
+import { readLog, recordFlight } from './records.js';
 
 // The game: state machine, collision resolution, scoring and feedback (sound, haptics,
 // hit-stop, flashes). Everything gameplay-related lives in arena-local space.
@@ -30,7 +36,11 @@ const EXTENDS = [400000, 1200000];
 
 let hiScoreMem = 0;
 function loadHi() {
-  try { return Number(localStorage.getItem('rift.hiscore') || 0) || hiScoreMem; } catch { return hiScoreMem; }
+  try {
+    const saved = Number(localStorage.getItem('rift.hiscore'));
+    if (Number.isSafeInteger(saved)) hiScoreMem = Math.max(saved, hiScoreMem);
+  } catch { /* keep session record */ }
+  return hiScoreMem;
 }
 function saveHi(v) {
   hiScoreMem = Math.max(hiScoreMem, v);
@@ -58,6 +68,11 @@ export class Game {
     this.pickups = [];
     this.targets = [];
     this.boss = null;
+    this.stageIndex = options.stageIndex ?? 0;
+    this.mods = [];
+    this.upgradeChoices = [];
+    this.deflector = new Deflector(this);
+    this.guard = new GuardWing(this);
     this.hud = new Hud(this);
     this.screens = new Screens(room);
     this.menu = new Menu(this);
@@ -79,6 +94,7 @@ export class Game {
     this.pull = null;
     this.score = 0;
     this.hiScore = loadHi();
+    this.log = readLog();
     this.chain = 0;
     this.chainTimer = 0;
     this.chainMult = 1;
@@ -128,9 +144,23 @@ export class Game {
 
   // ------------------------------------------------------------------ flow
 
+  get waves() { return this.stageIndex ? SOLAR_WAVES : WAVES; }
+  get bossName() { return this.stageIndex ? 'THE HELIX' : 'THE GYRE'; }
+  hasMod(key) { return this.mods.includes(key); }
+
+  _setStage(index) {
+    this.stageIndex = index;
+    this.room.setSolar(!!index);
+    this.onStageChange?.(index);
+  }
+
   toTitle() {
     this.state = 'title';
+    this.heldHand = null;
     this._resetWorld();
+    this.mods = [];
+    this.carry = null;
+    this._setStage(this.options.stageIndex ?? 0);
     this.ship.reset();
     this.ship.setPose(this.restPose.pos, this.restPose.quat);
     this.hud.showPanel('title', { hiScore: this.hiScore });
@@ -141,6 +171,14 @@ export class Game {
 
   _resetWorld() {
     this.scheduler.cancelAll();
+    this.pressureTask = null;
+    this.restReady = false;
+    this.hitstop = 0;
+    this.pull = null;
+    this.guard.reset();
+    this.deflector.reset();
+    this.upgradeChoices = [];
+    this.lostTime = 0;
     this.pendingSpawns = 0;
     for (const e of this.enemies) e.remove();
     this.enemies.length = 0;
@@ -155,29 +193,62 @@ export class Game {
     if (this.boss) { this.boss.dispose(); this.boss = null; }
     this.closeRifts();
     this.room.dimTarget = 0;
+    this.pauseScale = 1;
     this.slowmoTarget = 1;
     this.slowmo = 1;
     this.bomb = null;
     this.bombMesh.visible = false;
   }
 
-  startGame(fromWave = 0, keepScore = false) {
+  nextStage(hand) {
+    if (this.stageIndex || this.state !== 'victory') return;
+    // Capture an immutable entry loadout. A Stage 2 restart discards any
+    // upgrades earned there. A continue keeps them and resets the score.
+    this.carry = {
+      score: this.score, mods: [...this.mods], continues: this.continues,
+      level: this.ship.level, optionCount: this.ship.optionCount, shield: this.ship.shield,
+      lives: Math.max(2, this.ship.lives), bombs: Math.max(1, this.ship.bombs),
+    };
+    this._attach(hand);
+    this._setStage(1);
+    this.startGame();
+  }
+
+  restart(hand) {
+    this._attach(hand);
+    this.startGame(this.carry ? 0 : this.options.wave || 0);
+  }
+
+  startGame(fromWave = 0, continuing = false) {
     this._resetWorld();
-    if (!keepScore) {
-      this.bossStartPhase = 0;
-      this.score = 0;
-      this.stats = { kills: 0, deaths: 0, bombsUsed: 0, started: this.time, noMissWaves: 0 };
-      this.grazes = 0;
-      this.maxChain = 0;
-      this.continues = 0;
-      this.nextExtend = 0;
+    this.runBest = this.hiScore;
+    this.formationsCleared = 0;
+    this.grazes = 0;
+    this.maxChain = 0;
+    this.score = 0;
+    this.stats = { kills: 0, deaths: 0, bombsUsed: 0, started: this.time, noMissWaves: 0 };
+    if (!continuing) {
+      this.mods = this.carry ? [...this.carry.mods] : [];
+      this.bossStartPhase = this.carry ? 0 : this.options.phase || 0;
+      this.continues = this.carry?.continues || 0;
+      this.hintsShown = {};
     }
-    const keepPower = keepScore ? { level: this.ship.level, options: this.ship.optionCount } : null;
+    const keepPower = continuing ? { level: this.ship.level, options: this.ship.optionCount } : null;
     this.ship.reset();
     if (keepPower) { this.ship.level = Math.max(2, keepPower.level); this.ship.optionCount = Math.max(1, keepPower.options); }
+    if (!continuing && this.carry) {
+      const { level, optionCount, lives, bombs, shield, score } = this.carry;
+      Object.assign(this.ship, { level, optionCount, lives, bombs, shield });
+      this.score = score;
+    } else if (!keepPower && (this.options.phase || this.stageIndex)) {
+      // Later boss phases assume the player has picked up capsules on the way.
+      this.ship.level = 3;
+      this.ship.optionCount = 2;
+    }
     this.ship.held = !!this.heldHand;
     this.ship.invuln = 1.5;
     this.chain = 0;
+    this.chainTimer = 0;
     this.chainMult = 1;
     this.state = 'playing';
     this.pauseScale = 1;
@@ -187,35 +258,76 @@ export class Game {
     this.screens.setOn(1);
     this.screens.setMode('wave');
     this.waveIndex = fromWave;
-    this.music.play('stage', 'build');
-    this.boss = new Gyre(this);
-    const startAt = Math.min(fromWave, WAVES.length);
+    if (this.stageIndex) this.music.play('solar', 'launch');
+    else this.music.play('stage', 'build');
+    this.boss = this.options.drill ? null : this.stageIndex ? new Helix(this) : new Gyre(this);
+    const startAt = Math.min(fromWave, this.waves.length);
     this.stageTask = this.scheduler.start(this._stageRunner(startAt));
   }
 
   *_stageRunner(startAt) {
+    if (this.options.drill) return yield* deflectDrill(this);
     yield* stage(this, startAt);
     this.victory();
   }
 
   beginWave(w) {
-    this.waveIndex = WAVES.indexOf(w);
+    this.waveIndex = this.waves.indexOf(w);
     this.waveLabel = `WAVE ${w.id}`;
     this.waveHit = false;
     this.hud.showBanner(`WAVE ${w.id}`, w.name, 'wave', 2.4);
     this.screens.setMode('wave');
     this.screens.announce(`WAVE ${w.id}`, w.name, 4);
     this.sfx.play('ui', null, { vol: 0.8 });
-    this.music.arrange(w.id >= 3 ? 'waveLead' : 'wave');
-    if (w.id === 1) {
+    this.music.arrange((this.stageIndex ? ['sunrise', 'flare', 'corona'] :
+      ['wave', 'waveRise', 'waveLead', 'wavePeak'])[w.id - 1]);
+    if (w.id === 1 && !this.stageIndex) {
       this.scheduler.start((function* (g) {
         yield 0.5;
         g._hintOnce('fire', 'HOLD TRIGGER TO FIRE', 4);
-        yield 6.5;
-        yield 14;
-        g._hintOnce('bomb', 'A / X: SINGULARITY BOMB', 4);
+        yield 5;
+        const key = g.options.xr ? 'OTHER TRIGGER' : g.options.touch ? 'DEFLECT' : 'SHIFT';
+        g._hintOnce('deflect', key + '  —  TAP TO REFLECT INCOMING SHOTS', 4);
+        yield 15.5;
+        if (!g.stats.bombsUsed && g.ship.bombs && !g.options.bombAssist) {
+          g._hintOnce('bomb', 'A / X  —  CLEAR SHOTS BEFORE THEY HIT', 4);
+        }
       })(this));
     }
+  }
+
+  offerUpgrade(index) {
+    if (this.state !== 'playing' || this.ship.lives <= 0) return;
+    const pair = choicesFor(this.stageIndex, index);
+    if (!pair.length || pair.some(item => this.hasMod(item.key))) return;
+    this.upgradeChoices = pair;
+    this.state = 'upgrade';
+    this.hud.hidePanel();
+    this.sfx.stopAllLoops();
+    this.music.arrange('upgrade');
+    if (this.options.bot && this.options.autoUpgrade !== false) {
+      this.chooseUpgrade(pair[0], 'right');
+    }
+  }
+
+  chooseUpgrade(mod, hand) {
+    if (this.state !== 'upgrade' || !this.upgradeChoices.includes(mod)) return;
+    this.mods.push(mod.key);
+    if (mod.key === 'repair') {
+      this.ship.lives++;
+      this.ship.shield = true;
+    }
+    this.upgradeChoices = [];
+    this.menu.hide();
+    this.menuKey = '';
+    this.state = 'playing';
+    if (!this.heldHand && this.options.xr) this._pause();
+    else this._attach(hand);
+    this.sfx.play('upgrade', null, { vol: 0.85 });
+    this.music.arrange('breather');
+    this.hud.showHint(mod.label + '  —  ONLINE', 2);
+    this.haptic(0.42, 80);
+    this.fx.ring(this.ship.pos, 0.15, COLORS.cyan, 0.44);
   }
 
   endWave(w) {
@@ -228,7 +340,7 @@ export class Game {
     this.screens.setMode('clear');
     this.screens.announce('CLEAR', `BONUS ${fmt(bonus)}`, 4);
     this.closeRifts();
-    this.bullets.cancelAll(true);
+    this._clearHostiles();
     // a reward drifts out of the front rift during the breather
     const r = this.room.rifts.front;
     r.setOpen(0.45);
@@ -244,7 +356,7 @@ export class Game {
   beginBossWarning() {
     this.waveLabel = 'WARNING';
     this.hud.showBanner('WARNING', 'A HUGE RIFT SIGNATURE IS APPROACHING', 'warning', 5);
-    this.music.arrange('bossIntro');
+    this.music.arrange(this.stageIndex ? 'helixIntro' : 'bossIntro');
     this.room.dimTarget = 0.78;
     this.screens.setMode('warning');
     this.screens.announce('WARNING', 'HUGE SIGNATURE', 5.5);
@@ -261,22 +373,34 @@ export class Game {
   }
 
   onBossReady() {
-    this.waveLabel = 'THE GYRE';
-    this.hud.showBanner('THE GYRE', 'RIFT SENTINEL  ·  DESTROY THE CROWN', 'boss', 3);
-    this.music.play('boss', 'boss');
+    this.waveLabel = this.bossName;
+    this.hud.showBanner(this.bossName, this.stageIndex ? 'ORBIT  ·  BREAK THE TWIN SUNS' : 'RIFT SENTINEL  ·  DESTROY THE CROWN', 'boss', 3);
+    if (this.stageIndex) this.music.play('helix', 'orbit');
+    else {
+      this.music.play('boss', 'boss');
+      this.prepareNextStage?.();
+    }
     this.screens.setMode('boss');
-    this.screens.announce('THE GYRE', 'RIFT SENTINEL', 3);
+    this.screens.announce(this.bossName, this.stageIndex ? 'SOLAR ENGINE' : 'RIFT SENTINEL', 3);
     this.room.rifts.boss.setOpen(0.55);
   }
 
   onBossPhase(i) {
+    if (this.stageIndex) {
+      if (i === 1) {
+        this.music.arrange('nova');
+        this.hud.showBanner('NOVA', 'TRACK THE WHITE STAR  ·  DODGE THE CROSS', 'boss', 3.2);
+      }
+      return;
+    }
+    if (i === 1 || i === 2) this.music.arrange(i === 1 ? 'lattice' : 'heart');
     if (i === 1) {
       this.hud.showBanner('LATTICE', 'BREAK THE PRISM EMITTERS', 'boss', 2.6);
     } else if (i === 2) {
       this.hud.showBanner('THE HEART IS OPEN', 'FLY INTO ITS GAZE  ·  SHOOT THROUGH THE EYE', 'boss', 3.2);
       this.scheduler.start((function* (g) {
         yield 3.4;
-        g._hintOnce('eye', 'STAY INSIDE THE CONE OF FIRE', 4);
+        g._hintOnce('eye', g.options.xr ? 'STAY IN THE RING AND AIM AT THE CORE' : 'FOLLOW THE RING TO AIM AT THE CORE', 4);
       })(this));
     }
   }
@@ -303,9 +427,24 @@ export class Game {
     this.room.flashView(0.12, 0xffaa55);
   }
 
+  _clearHostiles() {
+    // Individual mines, beams and delayed formations can outlast the wave
+    // timer. A clear banner is a promise that it is safe to collect rewards.
+    this.scheduler.cancelOwner(this.swarm);
+    this.pendingSpawns = 0;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive) continue;
+      this.fx.ring(enemy.pos, 0.1, COLORS.cyan, 0.4);
+      enemy.remove();
+    }
+    this.swarm.clear();
+    this.lasers.clear();
+    this.bullets.cancelAll(true);
+  }
+
   onBossDying() {
     this.slowmoTarget = 0.3;
-    this.bullets.cancelAll(true);
+    this._clearHostiles();
     this.music.arrange('silent');
     this.hud.showBanner('', '', 'boss', 0.01);
   }
@@ -327,14 +466,27 @@ export class Game {
     this.addScore(100000, pos, true);
   }
 
+  _recordScore() {
+    this.newMedals = [];
+    const { practice, god, bot, speed, substeps } = this.options;
+    if (practice || god || bot || substeps || (speed && speed !== 1)) return false;
+    this.newMedals = recordFlight(this.log, this);
+    const score = Math.floor(this.score);
+    if (score <= this.hiScore) return false;
+    this.hiScore = score;
+    saveHi(score);
+    return true;
+  }
+
   victory() {
     this.state = 'victory';
     this.waveLabel = 'CLEAR';
     const lifeBonus = this.ship.lives * 50000;
     const bombBonus = this.ship.bombs * 10000;
-    this.addScore(lifeBonus + bombBonus, null);
-    const newHigh = this.score > this.hiScore;
-    if (newHigh) { this.hiScore = Math.floor(this.score); saveHi(this.hiScore); }
+    // Cash in the remaining stock once. A results bonus cannot award
+    // another ship for crossing an extend threshold.
+    this.score += lifeBonus + bombBonus;
+    const newHigh = this._recordScore();
     const secs = Math.round(this.time - this.stats.started);
     this.hud.showPanel('results', {
       score: this.score, newHigh, prompt: 'POINT AT THE MENU AND PULL THE TRIGGER',
@@ -350,7 +502,7 @@ export class Game {
     this.music.jingle('victory');
     this.screens.setMode('clear');
     this.screens.announce('STAGE CLEAR', `SCORE ${fmt(this.score)}`, 600);
-    this.music.play('stage', 'title');
+    this.music.play(this.stageIndex ? 'solar' : 'stage', 'title');
     this.scheduler.start((function* (g) {
       yield 1.5;
       g.restReady = true;
@@ -359,18 +511,18 @@ export class Game {
 
   gameOver() {
     this.state = 'gameover';
+    this.pressureTask?.cancel();
     this.waveLabel = 'GAME OVER';
-    const newHigh = this.score > this.hiScore;
-    if (newHigh) { this.hiScore = Math.floor(this.score); saveHi(this.hiScore); }
+    const newHigh = this._recordScore();
     const atBoss = this.boss && this.boss.phase !== 'dormant';
-    this.continueFrom = atBoss ? WAVES.length : this.waveIndex;
+    this.continueFrom = atBoss ? this.waves.length : this.waveIndex;
     // continuing at the boss resumes the phase you reached
     this.bossStartPhase = atBoss ? Math.min(2, this.boss.phaseIndex) : 0;
     this.hud.showPanel('gameover', {
       score: this.score, newHigh,
       prompt: 'POINT AT THE MENU AND PULL THE TRIGGER',
       rows: [
-        ['REACHED', atBoss ? 'THE GYRE' : `WAVE ${this.waveIndex + 1}`],
+        ['REACHED', atBoss ? this.bossName : `WAVE ${this.waveIndex + 1}`],
         ['BEST CHAIN', `${this.maxChain} kills`],
         ['GRAZES', `${this.grazes}`],
       ],
@@ -382,7 +534,7 @@ export class Game {
     this.screens.setMode('idle');
     this.screens.announce('GAME OVER', '', 600);
     this.music.jingle('gameover');
-    this.music.play('stage', 'title');
+    this.music.play(this.stageIndex ? 'solar' : 'stage', 'title');
     this.lasers.clear();
     this.restReady = false;
     this.scheduler.start((function* (g) {
@@ -400,6 +552,7 @@ export class Game {
   // ------------------------------------------------------------------ scoring & feedback
 
   addScore(points, pos, big = false) {
+    if (this.state !== 'playing') return;
     const before = this.score;
     this.score += points;
     if (pos) this.hud.popup(fmt(points), pos, big ? '#fff2a0' : '#ffffff', big ? '#ff9a1a' : '#ff3df0', big ? 1.8 : 1);
@@ -419,7 +572,7 @@ export class Game {
     this.fx.spawn({ x: p.x, y: p.y, z: p.z, life: 0.07, size: 0.028, size1: 0.012, color: COLORS.white, color1: COLORS.cyan, shape: SHAPE.STAR, additive: 0.85, rot: Math.random() * 3 });
     this.fx.sparks(p, 3, COLORS.cyan, 0.45, { sizeScale: 0.8, lifeScale: 0.5 });
     this.sfx.play('hit', this.worldPos(p), { vol: 0.35, minGap: 0.04 });
-    if (e.kind === 'pod' || e.kind === 'emitter' || e.kind === 'core') this.score += Math.round(dmg * 10);
+    if (e.kind === 'pod' || e.kind === 'emitter' || e.kind === 'core') this.addScore(Math.round(dmg * 10));
   }
 
   onEnemyKilled(e) {
@@ -477,7 +630,7 @@ export class Game {
       ship.bombs = Math.min(MAX_BOMBS, ship.bombs + 1);
       what = 'press A / X to clear the screen';
     }
-    if (!ok) { title = 'BONUS +5,000'; what = ''; this.score += 5000; }
+    if (!ok) { title = 'BONUS +5,000'; what = ''; this.addScore(5000); }
     this.hud.showHint(what ? `${title}  —  ${what}` : title, 2.6);
     this.hud.popup(title, p.pos.clone().add(_v.set(0, 0.03, 0)), CAPSULES[p.type].css, '#ffffff', 1.1);
     this.sfx.play(p.type === 'S' ? 'shield' : 'powerup', null, { vol: 0.9 });
@@ -488,7 +641,11 @@ export class Game {
 
   shipHit() {
     const ship = this.ship;
-    if (!ship.vulnerable || this.state !== 'playing') return;
+    if (!ship.vulnerable || this.state !== 'playing' || this.boss?.phase === 'dying') return;
+    if (this.options.practice && this.options.bombAssist && !ship.shield && this.useBomb()) {
+      this.hud.showHint('AUTO-BOMB  —  ' + (ship.bombs ? 'SHIP SAVED' : 'LAST BOMB USED'), 1.8);
+      return;
+    }
     this.waveHit = true;
     if (ship.shield) {
       ship.shield = false;
@@ -517,14 +674,22 @@ export class Game {
     if (ship.lives <= 0) {
       this.scheduler.start((function* (g) {
         yield 1.4;
-        g.gameOver();
+        // A shot already in flight can earn an extra ship or finish the boss.
+        if (g.ship.lives <= 0 && g.state === 'playing' && g.boss?.phase !== 'dying') g.gameOver();
       })(this));
     }
   }
 
   onGraze() {
+    if (this.options.drill) return;
     this.grazes++;
-    this.score += 20;
+    this.deflector.graze();
+    if (this.hasMod('salvage') && this.grazes % 12 === 0 && this.ship.bombs < MAX_BOMBS) {
+      this.ship.bombs++;
+      this.hud.showHint('SALVAGE  —  BOMB RECOVERED', 2);
+      this.sfx.play('upgrade', null, { vol: 0.45 });
+    }
+    this.addScore(20);
     this.sfx.play('graze', null, { vol: 0.8, minGap: 0.03 });
     this.haptic(0.08, 8);
     const s = this.ship.pos;
@@ -533,7 +698,7 @@ export class Game {
 
   useBomb() {
     const ship = this.ship;
-    if (this.state !== 'playing' || ship.dead || ship.bombs <= 0 || this.bomb) return;
+    if (this.state !== 'playing' || ship.dead || ship.bombs <= 0 || this.bomb) return false;
     ship.bombs--;
     this.stats.bombsUsed++;
     ship.invuln = Math.max(ship.invuln, 1.4);
@@ -543,6 +708,8 @@ export class Game {
     this.room.flashView(0.45, 0xff40e0);
     for (const l of this.lasers.items) if (l.state !== 'fade') { l.state = 'fade'; l.t = 0; }
     this.fx.flash(ship.pos, 0.3, COLORS.magenta, 0.25);
+    if (this.hasMod('nova')) ship.launchNova();
+    return true;
   }
 
   _buildBombVisual() {
@@ -612,14 +779,14 @@ export class Game {
 
   findMissileTarget(s) {
     let best = null, bestScore = -Infinity;
+    const speed = Math.hypot(s.vx, s.vy, s.vz) || 1;
     for (const t of this.targets) {
       if (!t.alive) continue;
       const p = t.pos;
       const dx = p.x - s.x, dy = p.y - s.y, dz = p.z - s.z;
       const l = Math.hypot(dx, dy, dz);
       if (l > 3) continue;
-      const sp = Math.hypot(s.vx, s.vy, s.vz) || 1;
-      const ahead = (dx * s.vx + dy * s.vy + dz * s.vz) / (l * sp);
+      const ahead = (dx * s.vx + dy * s.vy + dz * s.vz) / (l * speed || 1);
       const score = ahead * 2 - l + (t.kind === 'core' ? -5 : 0);
       if (score > bestScore) { bestScore = score; best = t; }
     }
@@ -634,7 +801,7 @@ export class Game {
    */
   update(realDt, frame) {
     realDt = Math.min(realDt, 1 / 20);
-    this.time += realDt;
+    if (this.state !== 'paused' && this.state !== 'upgrade') this.time += realDt;
     this.audio.tick();
 
     // head
@@ -651,10 +818,18 @@ export class Game {
     this._handleHands(realDt, frame);
     this._syncMenu();
 
-    // time scaling: pause, hit-stop, slow motion
-    const paused = this.state === 'paused';
-    this.pauseScale += ((paused ? 0 : 1) - this.pauseScale) * (1 - Math.exp(-(paused ? 14 : 5) * realDt));
-    if (!paused && this.pauseScale > 0.98) this.pauseScale = 1;
+    // Freeze the simulation, including generators that normally run once per
+    // frame. Tracking and menu pointers still have to work during pause.
+    if (this.state === 'paused' || this.state === 'upgrade') {
+      this.pauseScale = 0;
+      this.dt = 0;
+      this.music.setMuffle(this.state === 'paused' ? 0.75 : 0);
+      this.room.update(realDt, this.ship.pos, true);
+      this.hud.update(realDt, { showStrip: this.state === 'paused', wristPose: null });
+      return;
+    }
+    this.pauseScale += (1 - this.pauseScale) * (1 - Math.exp(-5 * realDt));
+    if (this.pauseScale > 0.98) this.pauseScale = 1;
     this.slowmo += (this.slowmoTarget - this.slowmo) * (1 - Math.exp(-6 * realDt));
     let scale = this.pauseScale * this.slowmo;
     if (this.hitstop > 0) {
@@ -664,18 +839,20 @@ export class Game {
     scale *= this.options.speed || 1;
     const dt = realDt * scale;
     this.dt = dt;
-    this.music.setMuffle(paused ? 0.75 : this.slowmo < 0.9 ? 0.5 : 0);
+    this.music.setMuffle(this.slowmo < 0.9 ? 0.5 : 0);
 
     // gather targets
     this.targets.length = 0;
     for (const e of this.enemies) if (e.alive) this.targets.push(e);
     for (const m of this.swarm.mites) if (m.alive) this.targets.push(m);
-    if (this.boss) for (const p of this.boss.targets()) this.targets.push(p);
+    if (this.boss) this.boss.appendTargets(this.targets);
 
-    const playing = this.state === 'playing' || this.state === 'paused';
+    const playing = this.state === 'playing';
     const ship = this.ship;
     const shipCtx = {
-      firing: this.state === 'playing' && this.pauseScale > 0.9 && !ship.dead,
+      firing: !this.options.drill && this.state === 'playing' && this.pauseScale > 0.9 && !ship.dead,
+      lance: this.hasMod('lance'), prism: this.hasMod('prism'), pierce: this.hasMod('pierce'),
+      overdrive: this.chain >= 5 && this.hasMod('overdrive'),
       aimAssist: (o, d) => this.aimAssist(o, d),
       haptic: (i, ms) => this.haptic(i, ms),
       headWorld: this.headWorld,
@@ -685,7 +862,12 @@ export class Game {
     ship.update(dt, { trigger: !!(heldInput && heldInput.trigger > 0.5) }, shipCtx);
 
     if (playing && ship.dead && ship.deadTimer <= 0 && ship.lives > 0) {
+      const unused = ship.bombs > 0 && !this.stats.bombsUsed;
       ship.respawn();
+      if (unused && !this.options.bombAssist) {
+        this._hintOnce('recovery', 'A / X  —  BOMB JUST BEFORE A HIT', 3);
+        this.hintsShown.bomb = true;
+      }
       this.bullets.cancelRadius(ship.pos.x, ship.pos.y, ship.pos.z, 0.35, false);
       this.fx.ring(ship.pos, 0.12, COLORS.cyan, 0.4);
       this.sfx.play('grab', null, { vol: 0.8 });
@@ -694,7 +876,9 @@ export class Game {
     this.scheduler.update(dt);
 
     for (const e of this.enemies) if (e.alive) e.update(dt);
-    if (this.enemies.length > 40 || this.time % 1 < realDt) this.enemies = this.enemies.filter((e) => e.alive);
+    let live = 0;
+    for (const e of this.enemies) if (e.alive) this.enemies[live++] = e;
+    this.enemies.length = live;
     this.swarm.update(dt);
     if (this.boss) this.boss.update(dt);
 
@@ -725,18 +909,21 @@ export class Game {
     const shipState = {
       x: ship.pos.x, y: ship.pos.y, z: ship.pos.z,
       radius: SHIP.hitRadius, grazeRadius: SHIP.grazeRadius,
-      vulnerable: ship.vulnerable && this.state === 'playing' && !(this.options.god),
+      vulnerable: ship.vulnerable && this.state === 'playing' && !this.options.god && !this.options.drill,
       active: ship.active && this.state === 'playing',
       present: !ship.dead && (this.state === 'playing' || this.state === 'victory'),
     };
+    if (this.hasMod('guard')) this.guard.update(dt);
     this.bullets.update(dt, shipState, {
+      deflector: this.deflector,
       onHit: () => this.shipHit(),
       onGraze: () => this.onGraze(),
       onStar: () => {
-        this.score += 100;
+        this.addScore(100);
         this.sfx.play('coin', null, { vol: 0.5, minGap: 0.035 });
       },
     });
+    this.deflector.update(dt);
     this.lasers.update(dt, shipState, { onHit: () => this.shipHit(), onGraze: () => this.onGraze() });
 
     // body contact
@@ -770,7 +957,7 @@ export class Game {
 
     this.fx.update(dt);
     this.screens.update(realDt);
-    this.room.update(realDt * (this.options.speed || 1), ship.pos, this.state === 'playing' || this.state === 'paused');
+    this.room.update(realDt * (this.options.speed || 1), ship.pos, this.state === 'playing');
 
     // grab halo (when the ship is waiting to be picked up)
     const waiting = !this.heldHand;
@@ -781,7 +968,7 @@ export class Game {
       this.halo.scale.setScalar(s);
       this.halo.material.opacity = 0.5 + 0.3 * Math.sin(this.time * 4);
     }
-    if (this.state === 'title' && !this.heldHand) {
+    if (this.state === 'title' && !this.heldHand && !this.pull) {
       // idle hover
       _v.copy(this.restPose.pos);
       _v.y += Math.sin(this.time * 1.6) * 0.008;
@@ -792,7 +979,7 @@ export class Game {
     const off = this.heldHand ? (this.heldHand === 'left' ? 'right' : 'left') : null;
     const offHand = off && frame.hands[off];
     this.hud.update(realDt, {
-      showStrip: this.state === 'playing' || this.state === 'paused',
+      showStrip: this.state === 'playing',
       wristPose: offHand && offHand.grip && this.state === 'playing' ? offHand.grip : null,
     });
 
@@ -811,10 +998,15 @@ export class Game {
     // --- the pointable menu (pause / title / end screens) takes the trigger while it is open
     if (this.menu.visible || this.diffBar.visible) {
       const pointers = [];
-      for (const [name, h] of Object.entries(hands)) {
-        if (h && h.ray && h.ray.position && h.tracked !== false) pointers.push({ hand: name, origin: h.ray.position, quaternion: h.ray.quaternion, select: h.edges.trigger, hold: h.trigger > 0.5 });
-      }
       if (frame.pointer) pointers.push(frame.pointer);
+      else {
+        for (const [name, h] of Object.entries(hands)) {
+          if (h?.ray?.position && h.tracked !== false) {
+            pointers.push({ hand: name, origin: h.ray.position, quaternion: h.ray.quaternion,
+              select: h.edges.trigger, hold: h.trigger > 0.5 });
+          }
+        }
+      }
       if (this.diffBar.update(realDt, pointers)) return;
       if (this.menu.visible && this.menu.update(realDt, pointers)) return;
     }
@@ -829,12 +1021,20 @@ export class Game {
         if (this.state === 'paused' && this.heldHand) { this._resume(); return; }
       }
       if (this.state === 'playing' && this.heldHand && h.edges.a) this.useBomb();
+      if (this.state === 'playing' && this.heldHand && this.options.xr && name !== this.heldHand &&
+          h.grip && h.edges.trigger) this.deflector.activate();
     }
 
     // --- holding
     if (this.heldHand) {
       const h = hands[this.heldHand];
-      if (!h || !h.grip) return; // tracking lost: keep last pose
+      if (!h || !h.grip) {
+        // Brief occlusion is common. Longer tracking loss must not leave a helpless target.
+        this.lostTime += realDt;
+        if (this.lostTime > 0.2) this._release();
+        return;
+      }
+      this.lostTime = 0;
       if (h.squeeze < 0.35) {
         this._release();
         return;
@@ -846,27 +1046,25 @@ export class Game {
         const k = 1 - this.snap / 0.08;
         _v.lerpVectors(this.snapFrom, _v, k);
       }
+      if (frame.pointer) this.boss?.steerPointer?.(_v, _q);
       ship.setPose(_v, _q);
       return;
     }
 
-    // --- not holding: look for a grab
+    // A distance grab belongs to one hand until released. Do not reset the
+    // ship to its idle pose each frame, or skip the grab boundary on slow frames.
+    if (this.state !== 'title' && this.state !== 'paused') return;
+    const pulling = hands[this.pull];
+    if (!pulling?.grip || pulling.squeeze < 0.35) this.pull = null;
     for (const [name, h] of Object.entries(hands)) {
-      if (!h || !h.grip) continue;
+      if (!h?.grip || (this.pull ? this.pull !== name : !h.edges?.squeeze)) continue;
+      this.pull = name;
       this._poseFromHand(h, _v, _q);
-      const d = _v.distanceTo(ship.pos);
-      if (h.edges && h.edges.squeeze && d < 0.3) {
-        this._grab(name);
-        return;
-      }
-      // force-pull: holding grip far away draws the ship toward the hand
-      if (h.squeeze > 0.6 && d >= 0.3 && (this.state === 'title' || this.state === 'paused')) {
-        _v2.subVectors(_v, ship.pos);
-        const step = Math.min(d, 1.8 * realDt);
-        _v2.setLength(step);
-        ship.pos.add(_v2);
-        if (d < 0.32) { this._grab(name); return; }
-      }
+      _v2.subVectors(_v, ship.pos);
+      const d = _v2.length();
+      if (d <= 0.3) this._grab(name);
+      else ship.pos.addScaledVector(_v2, Math.min(1, 1.8 * realDt / d));
+      return;
     }
   }
 
@@ -881,6 +1079,8 @@ export class Game {
   }
 
   _grab(name) {
+    this.pull = null;
+    this.lostTime = 0;
     this.heldHand = name;
     this.ship.held = true;
     this.snap = 0.08;
@@ -895,15 +1095,17 @@ export class Game {
   }
 
   _release() {
+    this.lostTime = 0;
     this.haptic(0.2, 30);
     this.heldHand = null;
     this.ship.held = false;
-    this.sfx.play('release', null, { vol: 0.7 });
+    this.menuKey = '';
     if (this.state === 'playing') this._pause();
   }
 
   _pause() {
     this.state = 'paused';
+    this.halo.visible = false;
     this.sfx.stopAllLoops();
     this.sfx.play('release', null, { vol: 0.6 });
   }
@@ -962,25 +1164,56 @@ export class Game {
     ];
     const exit = { label: 'EXIT GAME', danger: true, action: () => this.onExit && this.onExit() };
     const diff = { label: `DIFFICULTY: ${difficulty().label}`, action: () => { nextDifficulty(); this.menuKey = ''; } };
+    const restart = { label: this.options.drill ? 'RETRY DRILL' : 'RESTART STAGE', action: hand => this.restart(hand) };
+    if (this.state === 'upgrade') {
+      const choices = this.upgradeChoices.map(mod => ({
+        ...mod, type: 'upgrade', action: hand => this.chooseUpgrade(mod, hand),
+      }));
+      return ['CHOOSE UPGRADE', choices, 'center'];
+    }
     if (this.state === 'paused') {
+      // A trigger click alone cannot sustain a grip in WebXR.
+      const resume = this.options.xr && !this.heldHand
+        ? { label: 'GRIP TO RESUME', disabled: true }
+        : { label: 'RESUME', action: () => {
+          if (this.heldHand) this._resume();
+          else this._grab('right');
+          this.input.requestHold?.();
+        } };
       return ['PAUSED', [
-        { label: 'RESUME', action: (hand) => { if (!this.heldHand) this._grab(hand === 'mouse' ? 'right' : hand); else this._resume(); this.input.requestHold && this.input.requestHold(); } },
-        { label: 'RESTART STAGE', action: (hand) => { this._attach(hand); this.startGame(0); } },
+        resume,
+        restart,
         ...sound, exit,
       ], 'center'];
     }
     if (this.state === 'title') return ['OPTIONS', [...sound, exit], 'side'];
     if (this.state === 'gameover' && this.restReady) {
-      const from = this.continueFrom >= WAVES.length ? 'THE GYRE' : `WAVE ${this.continueFrom + 1}`;
+      const from = this.continueFrom >= this.waves.length ? this.bossName : `WAVE ${this.continueFrom + 1}`;
       return ['GAME OVER', [
-        { label: `CONTINUE (${from})`, action: (hand) => { this._attach(hand); this.continues++; this.score = 0; this.startGame(this.continueFrom, true); } },
-        { label: 'RESTART STAGE', action: (hand) => { this._attach(hand); this.startGame(0); } },
+        { label: `CONTINUE (${from})`, action: (hand) => { this._attach(hand); this.continues++; this.startGame(this.continueFrom, true); } },
+        restart,
         diff,
         exit,
       ], 'side'];
     }
     if (this.state === 'victory' && this.restReady) {
-      return ['WELL DONE', [{ label: 'PLAY AGAIN', action: (hand) => { this._attach(hand); this.startGame(0); } }, diff, ...sound, exit], 'side'];
+      if (this.options.drill) {
+        return ['DEFLECT', [restart, { label: 'START CAMPAIGN', action: hand => {
+          this.options.drill = this.options.practice = false;
+          this.restart(hand);
+        } }, diff, exit], 'side'];
+      }
+      if (this.stageIndex === 0) {
+        return ['WELL DONE', [
+          { label: 'NEXT STAGE (SOLAR WAKE)', action: hand => this.nextStage(hand) },
+          restart, diff, sound[2], exit,
+        ], 'side'];
+      }
+      return ['WELL DONE', [{ label: 'PLAY AGAIN', action: hand => {
+        this.carry = null;
+        this._setStage(this.options.stageIndex ?? 0);
+        this.restart(hand);
+      } }, diff, ...sound, exit], 'side'];
     }
     return null;
   }
@@ -994,10 +1227,11 @@ export class Game {
         { key: 'hard', label: 'HARD', sub: 'bullet hell' },
       ], difficulty().key, (key) => { setDifficulty(key); this.ship.reset(); this.menuKey = ''; }, [0, -0.115, -0.5]);
     } else if (this.state !== 'title' && this.diffBar.visible) this.diffBar.hide();
+    // Menu contents only change on a state transition or explicit invalidation.
+    const stamp = this.state + (this.restReady ? 'Ready' : '');
+    if (this.menuKey === stamp) return;
+    this.menuKey = stamp;
     const spec = this._menuSpec();
-    const key = spec ? `${spec[0]}|${spec[1].map((i) => i.label).join(',')}` : '';
-    if (key === this.menuKey) return;
-    this.menuKey = key;
     if (spec) this.menu.show(...spec);
     else this.menu.hide();
   }
