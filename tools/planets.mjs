@@ -26,6 +26,9 @@ const worlds = {
   mirror: { seed: 63, light: [59, 178, 255], dust: [31, 93, 179], bodies: [
     [-171, -78, 123, 'crescent', 0.1], [171, -78, 123, 'crescent', -0.1, 0, [127, 245, 237]],
   ] },
+  ghost: { seed: 93, light: [173, 197, 216], dust: [60, 95, 118], bodies: [
+    [-138, 18, 182, 'city', -0.61], [178, -18, 69, 'rock', 0.8],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -110,6 +113,13 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         shade = sat(0.98 * (tilt < 0 ? -side : side) - 0.29 * dy / r - 0.82 * z) * (0.48 + a + 0.4 * b);
         for (let c = 0; c < 3; c++) rgb[c] = 3 + 4 * c + light[c] * (shade + 0.66 * air);
         return;
+      }
+      if (kind === 'city') {
+        const road = min(abs(sin(37 * u + a)), abs(cos(52 * v + b)));
+        const window = noise(u * 240, v * 240);
+        const coast = sat(1 - 12 * abs(b + 0.23 * a - 0.68));
+        heat = (sat(1 - road * 5) + coast) * sat(window * 2.5 - 0.75);
+        shade = a * 0.55;
       }
       if (kind === 'rock') {
         shade *= 0.68;

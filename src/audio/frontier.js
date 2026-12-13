@@ -48,6 +48,12 @@ export const THEMES = {
     call: [0, 2, 3, 4, 7], reply: [11, 9, 8, 7, 4],
     boss: { bpm: 162, chords: [5, 4, 3, 1, 1, 3, 4, 5], motif: [9, 7, 5, 7, 9], beat: [0, 3, 6, 9, 12] },
   },
+  ghost: {
+    bpm: 108, tonic: 37, mode: minor, voice: 'bell', half: true,
+    chords: [0, 0, 6, 2, 1, 5, 0, 3, 5, 1, 4, 4],
+    beat: [0, 6, 9], bass: [0, 3, 7, 10, 15], rhythm: [0, 1, 4, 11],
+    call: [7, 7, 4, 2], reply: [1, 5, 4, 0],
+  },
 };
 
 export function suite(key) {

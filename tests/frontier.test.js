@@ -94,3 +94,21 @@ for (const world of frontier) {
     });
   }
 }
+
+test('the beam relay survives a minute unattended and shooting it first stops all later marks', () => {
+  const g = rig(frontier.find(w => w.song === 'ghost'));
+  const objective = g.scheduler.start(g.world.waves[2].script(g));
+  for (let i = 0; i < 3800; i++) g.tick();
+  assert.equal(g.enemies.filter(e => e.alive).length, 4);
+  assert.equal(objective.done, false);
+  for (let i = 0; i < 400 && !g.lasers.items.length; i++) g.tick();
+  assert.equal(g.lasers.items.length, 1);
+  const relay = g.lasers.items[0].owner;
+  relay.damage(relay.hp);
+  for (let i = 0; i < 600; i++) g.tick();
+  assert.equal(g.lasers.items.length, 0);
+  assert.ok(g.bullets.count > 0);
+  for (const e of g.enemies) if (e.alive) e.damage(e.hp);
+  g.tick();
+  assert.ok(objective.done);
+});

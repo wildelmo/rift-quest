@@ -10,6 +10,7 @@ import { drift } from './frontier/drift.js';
 import { veil } from './frontier/veil.js';
 import { storm } from './frontier/storm.js';
 import { mirror } from './frontier/mirror.js';
+import { ghost } from './frontier/ghost.js';
 const phases = (...names) => names.map(name => ({ name }));
 const frontier = [
   glass,
@@ -18,6 +19,7 @@ const frontier = [
   veil,
   storm,
   mirror,
+  ghost,
 ];
 
 export const CAMPAIGN = [
