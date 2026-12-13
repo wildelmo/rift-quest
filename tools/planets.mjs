@@ -10,6 +10,13 @@ const worlds = {
   forge: { seed: 154, light: [255, 128, 64], dust: [184, 58, 33], bodies: [
     [144, -61, 201, 'lava', 0.54], [-194, 37, 47, 'rock', -0.2],
   ] },
+  drift: { seed: 101, light: [255, 225, 168], dust: [64, 117, 171], bodies: [
+    [-95, -80, 175, 'broken', 0.29],
+    ...Array.from({ length: 185 }, (_, i) => {
+      const x = (i * 173 % 890) - 445;
+      return [x, 64 + x * 0.28 + Math.sin(i * 31) * (18 + i * 0.14), 1.2 + 10 * (i % 17 / 17) ** 4, 'rock', i];
+    }),
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -60,6 +67,12 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         heat = (exp(-fault * 165) + 0.46 * exp(-fault * 22)) * sat(b * 2 - 0.26);
         shade = 0.11 + 0.62 * a * b;
       }
+      if (kind === 'broken') {
+        const crack = abs(u - v * 0.22 + a * 0.44 - b * 0.25 - 0.34);
+        if (crack < 0.055 || (crack < 0.29 && v > 0.25 && b < 0.5)) return;
+        heat = exp(-crack * 20) * 0.63;
+        white = b * 0.67;
+      }
       if (kind === 'rock') {
         shade *= 0.68;
         white = 0.35 * b;
@@ -85,6 +98,8 @@ function render(key, { seed, light, dust, bodies }) {
   const rand = mulberry32(seed);
   for (let i = 0; i < field.length; i++) field[i] = rand();
   const image = Buffer.alloc(W * H * 3);
+  const columns = Array.from({ length: W }, (_, x) =>
+    bodies.filter(([cx, , r]) => abs(x - W / 2 - cx) < 2.3 * r));
   const rgb = [0, 0, 0];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const lon = TAU * x / W, dx = x - W / 2, dy = y - H / 2;
@@ -94,7 +109,7 @@ function render(key, { seed, light, dust, bodies }) {
     const nebula = sat(0.5 + 0.45 * cos(fy + 2) - 0.7 * a) * (0.08 + b * b * 0.68);
     const star = rand() < 0.005 ? 20 + rand() ** 4 * 207 : rand() * 3;
     for (let c = 0; c < 3; c++) rgb[c] = 3 + 4 * c + nebula * dust[c] + star;
-    for (const [cx, cy, r, kind, tilt, rings, tint] of bodies) {
+    for (const [cx, cy, r, kind, tilt, rings, tint] of columns[x]) {
       if (abs(dx - cx) < 2.3 * r && abs(dy - cy) < 2.3 * r)
         body(rgb, tint || light, dx - cx, dy - cy, r, kind, tilt, rings);
     }

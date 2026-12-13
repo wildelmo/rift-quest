@@ -6,10 +6,12 @@ import { Sentinel } from './frontier/sentinel.js';
 import { glass } from './frontier/glass.js';
 
 import { forge } from './frontier/forge.js';
+import { drift } from './frontier/drift.js';
 const phases = (...names) => names.map(name => ({ name }));
 const frontier = [
   glass,
   forge,
+  drift,
 ];
 
 export const CAMPAIGN = [

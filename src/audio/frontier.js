@@ -21,6 +21,12 @@ export const THEMES = {
     call: [0, 0, 4, 3, 2, 0], reply: [7, 4, 5, 4, 1, 2],
     boss: { bpm: 156, chords: [0, 1, 0, 4, 5, 3, 1, 0], motif: [7, 2, 2, 3, 4, 1], beat: [0, 2, 5, 8, 10, 13] },
   },
+  drift: {
+    bpm: 154, tonic: 41, mode: minor, voice: 'reed',
+    chords: [0, 4, 5, 2, 3, 4, 6, 4, 5, 6, 0, 4],
+    beat: [0, 5, 8, 11, 14], bass: [0, 2, 3, 6, 8, 10, 11, 14], rhythm: [0, 4, 7, 10],
+    call: [0, 2, 4, 8], reply: [9, 7, 4, 5],
+  },
 };
 
 export function suite(key) {
