@@ -159,8 +159,15 @@ export class Screens {
     if (this.mode !== mode) this.textT = 0;
     this.mode = mode;
     this.solar = this.room.solar;
+    this.tint = this.room.tint;
     const ink = this.solar ? SOLAR_INKS : INKS;
-    for (const p of this.panels) p.mat.uniforms.uInk.value.fromArray(ink[mode] || ink.idle);
+    for (const p of this.panels) {
+      const value = p.mat.uniforms.uInk.value;
+      if (this.tint && (mode === 'wave' || mode === 'boss')) {
+        const c = new THREE.Color(this.tint[mode === 'wave' ? 0 : 1]);
+        value.set(c.r, c.g, c.b);
+      } else value.fromArray(ink[mode] || ink.idle);
+    }
   }
 
   announce(text, sub = '', seconds = 3) {
@@ -191,7 +198,7 @@ export class Screens {
   }
 
   update(dt) {
-    if (this.solar !== this.room.solar) this.setMode(this.mode);
+    if (this.solar !== this.room.solar || this.tint !== this.room.tint) this.setMode(this.mode);
     if (!this.room.reduceFlashes) this.t += dt;
     this.on += (this.target - this.on) * (1 - Math.exp(-(this.target > this.on ? 0.9 : 2.5) * dt));
     if (Math.abs(this.on - this.target) < 0.002) this.on = this.target;

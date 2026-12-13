@@ -268,7 +268,7 @@ export function* stage(g, startAt = 0) {
     }
     yield 1.3;
   }
-  yield* bossFight(g);
+  if (g.boss) yield* bossFight(g);
 }
 
 export function* bossFight(g) {

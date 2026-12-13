@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ARRANGEMENTS } from '../src/audio/music.js';
 import { BOSS, RATE, STAGE, STEMS } from '../src/audio/score.js';
+import { THEMES, suite } from '../src/audio/frontier.js';
 import { SOLAR, HELIX } from '../src/audio/solar.js';
 import { Sfx } from '../src/audio/sfx.js';
 import { renderScore } from '../src/audio/synth.js';
@@ -41,6 +42,12 @@ test('the score renders aligned, audible, loopable stems and bounded result cues
 test('Solar Wake and Helix fit the same mix and memory budgets as Stage 1', async () => {
   await checkBank('solar', { solar: SOLAR, helix: HELIX });
 });
+
+for (const bank of Object.keys(THEMES)) {
+  test('Frontier score loops cleanly within budget · ' + bank, async () => {
+    await checkBank(bank, Object.fromEntries(suite(bank)));
+  });
+}
 
 test('a cancelled fallback render never replaces a newer bank', async () => {
   const abort = new AbortController();

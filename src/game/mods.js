@@ -19,6 +19,7 @@ const pairs = [
 export const MODS = Object.fromEntries(pairs.flat().map(mod => [mod.key, mod]));
 
 export function choicesFor(stageIndex, waveIndex) {
+  if (stageIndex > 1) return [];
   return (stageIndex ? pairs.slice(3) : pairs.slice(0, 3))[waveIndex] ?? [];
 }
 

@@ -159,14 +159,27 @@ export class Room {
   }
 
   /** Accent real or simulated walls without changing tracked geometry. */
-  setSolar(active) {
-    if (this.solar === active) return;
+  setSolar(active, tint) {
+    if (this.solar === active && this.tint === tint) return;
+    this.tint = tint;
+    const main = tint && new THREE.Color(tint[0]);
+    const secondary = tint && new THREE.Color(tint[1]);
     this.solar = active;
     for (const [name, rift] of Object.entries(this.rifts)) {
       const boss = name === 'boss';
       const { uColor, uColor2 } = rift.mat.uniforms;
+      if (tint) {
+        uColor.value.copy(boss ? secondary : main);
+        uColor2.value.copy(boss ? main : secondary);
+        continue;
+      }
       uColor.value.fromArray(active ? [1, 0.49, 0.07] : boss ? [1, 0.12, 0.35] : [1, 0.2, 0.62]);
       uColor2.value.fromArray(active ? [0.49, 0.18, 1] : boss ? [1, 0.45, 0.1] : [0.3, 0.6, 1]);
+    }
+    if (tint) {
+      this.deck.material.uniforms.uTint.value.copy(main);
+      this.dropLine.material.color.copy(main);
+      return;
     }
     this.deck.material.uniforms.uTint.value.fromArray(active ? [1, 0.56, 0.17] : [0.15, 0.78, 1]);
     this.dropLine.material.color.setHex(active ? 0xffc455 : 0x66e6ff);

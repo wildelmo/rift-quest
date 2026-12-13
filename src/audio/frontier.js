@@ -1,0 +1,47 @@
+// Degree notation, zero is the tonic. Each world has a twelve-bar A/B/A'
+// route, a rhythm section and a separate eight-bar response for its sentinel.
+// The reply line changes register in the middle four. Four-note chord
+// voicings stay close by inverting the upper three degrees as needed.
+const minor = [0, 2, 3, 5, 7, 8, 10];
+const dorian = [0, 2, 3, 5, 7, 9, 10];
+const major = [0, 2, 4, 5, 7, 9, 11];
+
+export const THEMES = {
+  glass: {
+    bpm: 128, tonic: 40, mode: dorian, voice: 'keys',
+    chords: [0, 3, 5, 1, 2, 6, 3, 4, 0, 3, 2, 6],
+    beat: [0, 7, 10, 14], bass: [0, 3, 6, 10, 12], rhythm: [0, 3, 7, 10, 12],
+    call: [4, 8, 9, 5, 4], reply: [11, 9, 8, 4, 5],
+    boss: { bpm: 152, chords: [0, 0, 5, 4, 2, 1, 3, 6], motif: [9, 8, 4, 2, 0], beat: [0, 3, 7, 9, 12] },
+  },
+};
+
+export function suite(key) {
+  const theme = THEMES[key];
+  const pitch = i => theme.tonic + theme.mode[(i % 7 + 7) % 7] + 12 * Math.floor(i / 7);
+  function write(boss) {
+    const part = boss ? theme.boss : theme;
+    const bars = part.chords.map((d, n) => {
+      const root = pitch(d);
+      const voicing = [0, 2, 4, 8].map(i => {
+        const p = pitch(d + i) + 12;
+        return p > 68 ? p - 12 : p;
+      });
+      const lift = !boss && n >= 4 && n < 8;
+      const motif = boss ? part.motif : n % 2 ? theme.reply : theme.call;
+      const rhythm = boss ? part.beat : theme.rhythm;
+      const melody = rhythm.map((t, j) => {
+        const k = (j + (lift ? 2 : n % 4 === 3 ? 1 : 0)) % motif.length;
+        const step = motif[k] + (n % 4 === 2 ? 2 : 0) + (d > 3 ? d - 7 : d);
+        return [t, pitch(step) + (boss || lift ? 12 : 24), (rhythm[j + 1] ?? 16) - t];
+      });
+      const reply = (n % 2 ? [1, 6, 9, 14] : [2, 5, 11, 13]).map((t, j) =>
+        [t, pitch(theme.reply[(j + n) % theme.reply.length]) + (lift ? 24 : 12)]);
+      return [root, voicing, melody, reply];
+    });
+    return { ...theme, ...part, bars, battle: boss };
+  }
+  const songs = [[key, write(false)]];
+  if (theme.boss) songs.push([key + '-boss', write(true)]);
+  return songs;
+}

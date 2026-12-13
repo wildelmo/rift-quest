@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { Scene, Vector3, Quaternion } from 'three';
+import { CAMPAIGN } from '../src/game/campaign.js';
+import { THEMES } from '../src/audio/frontier.js';
+import { Scheduler } from '../src/engine/coroutines.js';
+import { Room } from '../src/game/room.js';
+import { Swarm } from '../src/game/enemies.js';
+import { EnemyBullets, Lasers } from '../src/game/bullets.js';
+
+function rig(world) {
+  const room = new Room(new Scene());
+  room.placeFromHead(new Vector3(0, 1.5, 0), new Quaternion());
+  room.setSolar(false, world.tint);
+  const g = {
+    room, world, arena: room.arena, scheduler: new Scheduler(), ship: { pos: new Vector3() },
+    lasers: new Lasers(room.arena), bullets: new EnemyBullets(room.arena), enemies: [], pendingSpawns: 0,
+    fx: { ring() {}, spawn() {}, inward() {}, explode() {}, flash() {} }, haptic() {},
+    onBossReady() {}, onBossPhase() {}, onBossPartDestroyed() {}, onBossDying() {}, onBossExploded() {},
+    onEnemyDamaged() {}, onEnemyKilled() {}, _hintOnce() {}, worldPos: p => p, sfx: { play() {} },
+    openRifts(names) { for (const key of names) room.rifts[key].setOpen(1); },
+    hasHostiles() { return this.pendingSpawns || this.enemies.some(e => e.alive) || this.swarm.active; },
+    headLocal: room.headLocal, dt: 1 / 60, stats: {}, time: 0, hud: { showHint() {} }, addScore() {},
+  };
+  g.swarm = new Swarm(g);
+  g.tick = () => {
+    g.time += g.dt;
+    g.scheduler.update(g.dt);
+    for (const e of g.enemies) if (e.alive) e.update(g.dt);
+    g.swarm.update(g.dt);
+    g.boss?.update(g.dt);
+    g.bullets.update(g.dt, { x: 0, y: 0, z: 0, active: false }, {});
+    g.lasers.update(g.dt, { active: false }, {});
+  };
+  return g;
+}
+
+const frontier = CAMPAIGN.slice(2);
+test('every frontier route has its own sky, cues, and complete practice entries', () => {
+  assert.equal(new Set(frontier.map(w => w.song)).size, frontier.length);
+  for (const w of frontier) {
+    assert.ok(existsSync('public/worlds/' + w.song + '.webp'));
+    assert.equal(!!THEMES[w.song].boss, !!w.boss);
+    assert.equal(w.waves.length, 3);
+    assert.equal(!!w.phases.length, !!w.createBoss);
+  }
+});
+
+for (const world of frontier) {
+  test(world.name + ' · wave scripts finish and stay within the pool', () => {
+    for (const wave of world.waves) {
+      const g = rig(world);
+      const task = g.scheduler.start(wave.script(g));
+      let peak = 0;
+      for (let i = 0; i < 75 * 60 && !task.done; i++) {
+        g.tick();
+        if (world.objective && i % 30 === 0) g.enemies.find(e => e.alive)?.damage(40);
+        peak = Math.max(peak, g.bullets.count);
+      }
+      assert.ok(task.done, wave.name);
+      assert.ok(peak > 0 && peak < 500, wave.name + ' peak ' + peak);
+      if (!world.timed) assert.ok(!g.hasHostiles(), wave.name);
+      for (const b of g.bullets.live) assert.ok(Number.isFinite(b.x + b.y + b.z));
+    }
+  });
+
+  for (const [start, phase] of world.phases.entries()) {
+    test(world.boss + ' · direct ' + phase.name + ' entry, fire, phase change and cleanup', () => {
+      const g = rig(world);
+      const size = g.arena.children.length;
+      const boss = g.boss = world.createBoss(g);
+      boss.begin(start);
+      for (let i = start; i < world.phases.length; i++) {
+        for (let j = 0; j < 240 && !boss.activePhase; j++) g.tick();
+        assert.equal(boss.phase, world.phases[i].name.toLowerCase());
+        assert.equal(boss.barValue, 1);
+        let peak = 0;
+        for (let j = 0; j < 900; j++) {
+          g.tick();
+          peak = Math.max(peak, g.bullets.count);
+          for (const p of boss.parts) assert.ok(p.pos.length() < 1.64 && p.pos.z < -0.65);
+        }
+        assert.ok(peak > 0 && peak < 500, 'peak ' + peak);
+        for (const p of boss.parts) p.damage(p.hp, p.pos);
+        assert.equal(boss.barValue, 0);
+        assert.equal(g.lasers.items.length, 0);
+      }
+      for (let i = 0; i < 90; i++) g.tick();
+      assert.ok(boss.defeated);
+      boss.dispose();
+      assert.equal(g.arena.children.length, size);
+      assert.equal(g.scheduler.tasks.length, 0);
+    });
+  }
+}

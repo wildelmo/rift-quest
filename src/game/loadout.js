@@ -85,7 +85,7 @@ export function drawUpgradeChoices(menu, top, row) {
   label(ctx, menu.title, 183, 64, 66, C.light,
     { font: display, weight: 900, spacing: 0.02, fit: w - 484 });
   label(ctx, prompt, 183, 132, 43, C.amber, { fit: w - 480 });
-  label(ctx, g.stageIndex ? 'STAGE 02' : 'STAGE 01', w - 57, 65, 34, C.cool,
+  label(ctx, `STAGE ${String(g.stageIndex + 1).padStart(2, '0')}`, w - 57, 65, 34, C.cool,
     { align: 'right', spacing: 0.1 });
   label(ctx, g.waveLabel, w - 57, 124, 48, C.light,
     { align: 'right', fit: 232 });

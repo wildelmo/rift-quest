@@ -1,6 +1,7 @@
 // Offline instruments for the score. All voices write into circular stems so a
 // cymbal, kick or pad can decay through the loop point without extra pre-roll.
 import { STAGE, BOSS, RATE, STEMS } from './score.js';
+import { THEMES, suite } from './frontier.js';
 import { SOLAR, HELIX } from './solar.js';
 
 const SAMPLE_COUNT = 4096;
@@ -256,6 +257,41 @@ function solarBar(stems, song, n, random) {
   duckBass(stems.bass, kicks, at, step);
 }
 
+function frontierBar(stems, song, n, random) {
+  const [root, chord, melody, reply] = song.bars[n];
+  const step = 15 / song.bpm;
+  const at = s => (n * 16 + s) * step;
+  const bridge = n >= 4 && n < 8 && !song.battle;
+  const kicks = bridge ? [0, 6, 11] : song.beat;
+  for (const s of kicks) drum(stems.drums, at(s), song.battle ? 49 : 57, s ? 0.74 : 0.9);
+  for (const s of bridge || song.half ? [8] : [4, 12]) snare(stems.drums, at(s), 0.44, random);
+  for (let s = 0; s < 16; s += bridge ? 2 : 1) {
+    hat(stems.percussion, at(s) + (s % 2 ? 0.009 : 0), s % 4 === 2 ? 0.17 : 0.08,
+      s % 4 === 2 ? 0.134 : 0.057, random);
+    if (s % 2 === 0) {
+      const m = chord[(s / 2 + n) % 4];
+      pluck(stems.arp, at(s), m + (s % 4 ? 12 : 0), step * 4, 0.17, song.voice === 'bell');
+    }
+  }
+  if (n % 4 === 3 || song.toms) {
+    for (const s of [9, 12, 14]) drum(stems.percussion, at(s), 190 - (s - 9) * 17, 0.32, true);
+  }
+  song.bass.forEach((s, i) => {
+    const length = Math.min(3, (song.bass[i + 1] ?? 16) - s);
+    bass(stems.bass, at(s), root + (i % 3 === 1 ? 12 : 0), step * length, 0.231, song.battle);
+  });
+  for (const m of chord) pad(stems.pad, at(0), m, step * 16, 0.048);
+  for (const [s, m, length] of melody) {
+    const len = step * length;
+    if (song.battle || song.voice === 'brass') flare(stems.lead, at(s), m, len * 0.84, 0.105, song.battle);
+    else if (song.voice === 'keys') keys(stems.lead, at(s), m, len + 0.34, 0.29);
+    else if (song.voice === 'bell') pluck(stems.lead, at(s), m, len + 0.45, 0.28, true);
+    else lead(stems.lead, at(s), m, len * 0.9, 0.134, -0.05);
+  }
+  for (const [s, m] of reply) pluck(stems.answer, at(s), m + 12, step * 6, 0.208, true);
+  duckBass(stems.bass, kicks, at, step);
+}
+
 function cue(kind, solar) {
   const win = kind === 'victory';
   const loss = kind === 'gameover';
@@ -284,8 +320,8 @@ function cue(kind, solar) {
 export async function renderScore(emit, pause, bank = 'stage', signal) {
   if (signal?.aborted) return;
   const solar = bank === 'solar';
-  const songs = solar ? [['solar', SOLAR], ['helix', HELIX]] : [['stage', STAGE], ['boss', BOSS]];
-  const renderBar = solar ? solarBar : bar;
+  const songs = THEMES[bank] ? suite(bank) : solar ? [['solar', SOLAR], ['helix', HELIX]] : [['stage', STAGE], ['boss', BOSS]];
+  const renderBar = THEMES[bank] ? frontierBar : solar ? solarBar : bar;
   let seed = 63522;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

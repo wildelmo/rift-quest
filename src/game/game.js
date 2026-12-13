@@ -7,14 +7,12 @@ import { Fx, COLORS } from './fx.js';
 import { EnemyBullets, Lasers } from './bullets.js';
 import { Ship, PlayerShots, SHIP } from './player.js';
 import { Swarm, Pickup, chooseCapsule, CAPSULES, MAX_BOMBS } from './enemies.js';
-import { Gyre } from './boss.js';
-import { Helix } from './helix.js';
-import { SOLAR_WAVES } from './solar.js';
+import { CAMPAIGN } from './campaign.js';
 import { deflectDrill } from './drill.js';
 import { Deflector } from './deflector.js';
 import { GuardWing, choicesFor } from './mods.js';
 import { Hud, fmt } from './hud.js';
-import { stage, WAVES } from './stage.js';
+import { stage } from './stage.js';
 import { PALETTE } from './models.js';
 import { Screens } from './screens.js';
 import { Menu, ChoiceBar } from './menu.js';
@@ -145,13 +143,15 @@ export class Game {
 
   // ------------------------------------------------------------------ flow
 
-  get waves() { return this.stageIndex ? SOLAR_WAVES : WAVES; }
-  get bossName() { return this.stageIndex ? 'THE HELIX' : 'THE GYRE'; }
+  get world() { return CAMPAIGN[this.stageIndex]; }
+  get waves() { return this.world.waves; }
+  get bossName() { return this.world.boss; }
+  get following() { return CAMPAIGN[this.stageIndex + 1]; }
   hasMod(key) { return this.mods.includes(key); }
 
   _setStage(index) {
     this.stageIndex = index;
-    this.room.setSolar(!!index);
+    this.room.setSolar(index === 1, this.world.tint);
     this.onStageChange?.(index);
   }
 
@@ -203,8 +203,8 @@ export class Game {
   }
 
   nextStage(hand) {
-    if (this.stageIndex || this.state !== 'victory') return;
-    // Capture an immutable entry loadout. A Stage 2 restart discards any
+    if (!this.following || this.options.drill || this.state !== 'victory') return;
+    // Capture an immutable entry loadout. A stage restart discards any
     // upgrades earned there. A continue keeps them and resets the score.
     this.carry = {
       score: this.score, mods: [...this.mods], continues: this.continues,
@@ -212,7 +212,7 @@ export class Game {
       lives: Math.max(2, this.ship.lives), bombs: Math.max(1, this.ship.bombs),
     };
     this._attach(hand);
-    this._setStage(1);
+    this._setStage(this.stageIndex + 1);
     this.startGame();
   }
 
@@ -230,7 +230,8 @@ export class Game {
     this.score = 0;
     this.stats = { kills: 0, deaths: 0, bombsUsed: 0, started: this.time, noMissWaves: 0 };
     if (!continuing) {
-      this.mods = this.carry ? [...this.carry.mods] : [];
+      this.mods = this.carry ? [...this.carry.mods] :
+        this.stageIndex >= 2 ? ['lance', 'capacitor', 'overdrive', 'nova', 'pierce'] : [];
       this.bossStartPhase = this.carry ? 0 : this.options.phase || 0;
       this.continues = this.carry?.continues || 0;
       this.hintsShown = {};
@@ -256,13 +257,12 @@ export class Game {
     this.pauseScale = 1;
     this.hud.hidePanel();
     // lights down: the room dims and your walls power up into arena screens
-    this.room.dimTarget = 0.5;
+    this.room.dimTarget = this.world.tint && !this.options.passthrough ? 0.18 : 0.5;
     this.screens.setOn(1);
     this.screens.setMode('wave');
     this.waveIndex = fromWave;
-    if (this.stageIndex) this.music.play('solar', 'launch');
-    else this.music.play('stage', 'build');
-    this.boss = this.options.drill ? null : this.stageIndex ? new Helix(this) : new Gyre(this);
+    this.music.play(this.world.song, this.stageIndex ? 'launch' : 'build');
+    this.boss = this.options.drill ? null : this.world.createBoss?.(this) ?? null;
     const startAt = Math.min(fromWave, this.waves.length);
     this.stageTask = this.scheduler.start(this._stageRunner(startAt));
   }
@@ -281,8 +281,7 @@ export class Game {
     this.screens.setMode('wave');
     this.screens.announce(`WAVE ${w.id}`, w.name, 4);
     this.sfx.play('ui', null, { vol: 0.8 });
-    this.music.arrange((this.stageIndex ? ['sunrise', 'flare', 'corona'] :
-      ['wave', 'waveRise', 'waveLead', 'wavePeak'])[w.id - 1]);
+    this.music.arrange(this.world.mixes[w.id - 1]);
     if (w.id === 1 && !this.stageIndex) {
       this.scheduler.start((function* (g) {
         yield 0.5;
@@ -359,7 +358,7 @@ export class Game {
     this.waveLabel = 'WARNING';
     this.hud.showBanner('WARNING', 'A HUGE RIFT SIGNATURE IS APPROACHING', 'warning', 5);
     this.music.arrange(this.stageIndex ? 'helixIntro' : 'bossIntro');
-    this.room.dimTarget = 0.78;
+    this.room.dimTarget = this.world.tint && !this.options.passthrough ? 0.39 : 0.78;
     this.screens.setMode('warning');
     this.screens.announce('WARNING', 'HUGE SIGNATURE', 5.5);
     this.closeRifts(['boss']);
@@ -376,18 +375,23 @@ export class Game {
 
   onBossReady() {
     this.waveLabel = this.bossName;
-    this.hud.showBanner(this.bossName, this.stageIndex ? 'ORBIT  ·  BREAK THE TWIN SUNS' : 'RIFT SENTINEL  ·  DESTROY THE CROWN', 'boss', 3);
-    if (this.stageIndex) this.music.play('helix', 'orbit');
-    else {
-      this.music.play('boss', 'boss');
-      this.prepareNextStage?.();
+    if (this.stageIndex < 2) {
+      this.hud.showBanner(this.bossName, this.stageIndex ? 'ORBIT  ·  BREAK THE TWIN SUNS' : 'RIFT SENTINEL  ·  DESTROY THE CROWN', 'boss', 3);
     }
+    this.music.play(this.world.battle, this.stageIndex === 1 ? 'orbit' : 'boss');
+    if (!this.stageIndex) this.prepareNextStage?.();
     this.screens.setMode('boss');
-    this.screens.announce(this.bossName, this.stageIndex ? 'SOLAR ENGINE' : 'RIFT SENTINEL', 3);
+    this.screens.announce(this.bossName, this.stageIndex > 1 ? this.world.name : this.stageIndex ? 'SOLAR ENGINE' : 'RIFT SENTINEL', 3);
     this.room.rifts.boss.setOpen(0.55);
   }
 
   onBossPhase(i) {
+    if (this.stageIndex > 1) {
+      const phase = this.world.phases[i];
+      this.music.arrange(['boss', this.world.phases.length === 3 ? 'lattice' : 'nova', 'bossRage'][i]);
+      this.hud.showBanner(i ? phase.name.toUpperCase() : this.bossName, phase.hint, 'boss', 3.3);
+      return;
+    }
     if (this.stageIndex) {
       if (i === 1) {
         this.music.arrange('nova');
@@ -504,7 +508,7 @@ export class Game {
     this.music.jingle('victory');
     this.screens.setMode('clear');
     this.screens.announce('STAGE CLEAR', `SCORE ${fmt(this.score)}`, 600);
-    this.music.play(this.stageIndex ? 'solar' : 'stage', 'title');
+    this.music.play(this.world.song, 'title');
     this.scheduler.start((function* (g) {
       yield 1.5;
       g.restReady = true;
@@ -536,7 +540,7 @@ export class Game {
     this.screens.setMode('idle');
     this.screens.announce('GAME OVER', '', 600);
     this.music.jingle('gameover');
-    this.music.play(this.stageIndex ? 'solar' : 'stage', 'title');
+    this.music.play(this.world.song, 'title');
     this.lasers.clear();
     this.restReady = false;
     this.scheduler.start((function* (g) {
@@ -1206,9 +1210,9 @@ export class Game {
           this.restart(hand);
         } }, diff, exit], 'side'];
       }
-      if (this.stageIndex === 0) {
+      if (this.following) {
         return ['WELL DONE', [
-          { label: 'NEXT STAGE (SOLAR WAKE)', action: hand => this.nextStage(hand) },
+          { label: `NEXT STAGE (${this.following.name.toUpperCase()})`, action: hand => this.nextStage(hand) },
           restart, diff, sound[2], exit,
         ], 'side'];
       }

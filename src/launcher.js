@@ -1,5 +1,4 @@
-import { WAVES } from './game/stage.js';
-import { SOLAR_WAVES } from './game/solar.js';
+import { CAMPAIGN } from './game/campaign.js';
 import { MEDALS } from './game/records.js';
 
 const byId = (id) => document.getElementById(id);
@@ -104,7 +103,7 @@ export function setupLauncher(game, start, settings, startWave, debugStart, timi
     game.options.bombAssist = !drill && wave !== undefined && byId('bomb-assist').checked;
     game.options.wave = wave ?? startWave;
     game.options.stageIndex = drill ? 0 : wave === undefined ? defaultStage : Number(practiceStage.value);
-    game.options.phase = wave === (game.options.stageIndex ? SOLAR_WAVES : WAVES).length ? Number(byId('phase').value) : 0;
+    game.options.phase = wave === CAMPAIGN[game.options.stageIndex].waves.length ? Number(byId('phase').value) : 0;
     try {
       await start(mode);
     } catch (error) {
@@ -118,15 +117,15 @@ export function setupLauncher(game, start, settings, startWave, debugStart, timi
   const drills = byId('drills');
   const phase = byId('phase');
   const phaseLabel = byId('phase-label');
+  practiceStage.replaceChildren(...CAMPAIGN.map((w, i) =>
+    new Option(String(i + 1).padStart(2, '0') + ' · ' + w.name, i)));
   practiceStage.value = String(defaultStage);
   practiceStage.onchange = () => {
-    const solar = practiceStage.value === '1';
-    const waves = solar ? SOLAR_WAVES : WAVES;
-    const title = solar ? 'THE HELIX' : 'THE GYRE';
-    const phases = solar ? ['Orbit', 'Nova'] : ['Crown', 'Lattice', 'Heart'];
-    phase.replaceChildren(...phases.map((name, i) => new Option(name, i)));
+    const { waves, boss: title, phases, brief } = CAMPAIGN[practiceStage.value];
+    byId('brief').textContent = brief;
+    phase.replaceChildren(...phases.map((p, i) => new Option(p.name, i)));
     drills.replaceChildren();
-    [...waves.map(w => w.name), title].forEach((name, i) => {
+    waves.map(w => w.name).concat(title || []).forEach((name, i) => {
       const button = document.createElement('button');
       const boss = i === waves.length;
       button.innerHTML = `<span>${boss ? 'BOSS' : 'WAVE 0' + (i + 1)}</span><b>${name}</b>${icon('chevron')}`;

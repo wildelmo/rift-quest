@@ -10,7 +10,7 @@ const heading = { font: display, weight: 900 };
 const center = { align: 'center' };
 const right = { align: 'right' };
 const numbers = { font: 'ui-monospace, monospace', spacing: 0 };
-const stageName = g => g.options.drill ? 'DEFLECT' : g.stageIndex ? 'SOLAR WAKE' : 'THE GYRE';
+const stageName = g => g.options.drill ? 'DEFLECT' : g.world.name.toUpperCase();
 
 function pulseStatus(d) {
   if (d.active) return 'ACTIVE';
@@ -225,9 +225,9 @@ export class Hud {
       for (const path of group.querySelectorAll('path')) ctx.fill(new Path2D(path.getAttribute('d')), 'evenodd');
       ctx.restore();
     } else label(ctx, 'RIFT', 52, 100, 134, C.light, heading);
-    const stage = this.game.stageIndex ? 'STAGE 02' : 'STAGE 01';
+    const stage = `STAGE ${String(this.game.stageIndex + 1).padStart(2, '0')}`;
     const boss = practice && wave >= this.game.waves.length;
-    const phases = this.game.stageIndex ? ['ORBIT', 'NOVA'] : ['CROWN', 'LATTICE', 'HEART'];
+    const phases = this.game.world.phases.map(p => p.name.toUpperCase());
     const entry = boss ? phases[this.game.options.phase || 0] : `WAVE ${wave + 1}`;
     const mode = this.game.options.drill ? 'PRACTICE / DRILL' : practice ? `PRACTICE / ${entry}` : stage;
     label(ctx, mode, w - 52, 65, 36, C.amber, { ...right, fit: 459, spacing: 0.1 });
@@ -320,8 +320,8 @@ export class Hud {
     const accent = win ? C.amber : C.warn;
     consoleFrame(ctx, w, h, accent);
     icon(ctx, win ? 'medal' : 'alert', 94, 90, 92, accent);
-    const stage = options.drill ? 'PRACTICE' : this.game.stageIndex ? 'STAGE 02' : 'STAGE 01';
-    const outcome = options.drill ? 'DRILL COMPLETE' : win ? (this.game.stageIndex ? 'RUN CLEAR' : 'STAGE CLEAR') : 'GAME OVER';
+    const stage = options.drill ? 'PRACTICE' : `STAGE ${String(this.game.stageIndex + 1).padStart(2, '0')}`;
+    const outcome = options.drill ? 'DRILL COMPLETE' : win ? (this.game.following ? 'STAGE CLEAR' : 'RUN CLEAR') : 'GAME OVER';
     label(ctx, stage + '  /  ' + stageName(this.game), 178, 45, 35, accent, { spacing: 0.1 });
     label(ctx, outcome, 178, 111, 78, C.light, { ...heading, fit: 840 });
     plate(ctx, 34, 171, w - 68, 130, 22, '#122f44');
@@ -415,7 +415,7 @@ export class Hud {
     p.clear();
     consoleFrame(ctx, w, h);
     const wave = g.waveLabel || stageName(g);
-    const prefix = g.options.practice ? 'PRACTICE' : g.stageIndex ? 'STAGE 2' : 'STAGE 1';
+    const prefix = g.options.practice ? 'PRACTICE' : `STAGE ${g.stageIndex + 1}`;
     label(ctx, `${prefix} / ${wave}`, 30, 39, 30, C.cyan, { fit: 250 });
     label(ctx, fmt(g.score), 30, 87, 55, C.light, { ...numbers, fit: 254 });
     const multColor = chain ? C.amber : C.cool;
@@ -491,7 +491,7 @@ export class Hud {
     const b = this.game.boss;
     const solar = this.game.stageIndex === 1;
     const hp = Math.round(clamp(b.barValue, 0, 1) * 100);
-    const st = `${hp}|${b.phase}|${solar}`;
+    const st = `${hp}|${b.phase}|${this.game.stageIndex}`;
     if (st === this.bossBarState) return;
     this.bossBarState = st;
     const p = this.bossBar;
@@ -500,7 +500,8 @@ export class Hud {
     const accent = solar ? C.amber : C.pink;
     consoleFrame(ctx, w, h, accent);
     const y = h / 2;
-    const phase = { crown: 'I   CROWN', lattice: 'II   LATTICE', heart: 'III   HEART', orbit: 'I   ORBIT', nova: 'II   NOVA' }[b.phase];
+    const i = this.game.world.phases.findIndex(p => p.name.toLowerCase() === b.phase);
+    const phase = i < 0 ? '' : ['I', 'II', 'III'][i] + '   ' + b.phase.toUpperCase();
     label(ctx, this.game.bossName, 34, y, 40, C.light, { ...heading, fit: 232 });
     label(ctx, phase || (b.phase === 'intro' ? 'INBOUND' : 'SHIFTING'), w - 31, y, 37, accent, { ...right, fit: 220 });
     const x = 293, length = 399;

@@ -75,7 +75,7 @@
 
     <dialog id="guide" aria-labelledby="guide-title">
       <h2 id="guide-title">How to play</h2>
-      <p>Break the Gyre, then follow the Solar Wake to the Helix. Only the area inside the white cockpit ring can take a hit. Skim past shots to earn graze points.</p>
+      <p>Break the Gyre and follow the fleet beyond Solar Wake. Only the area inside the white cockpit ring can take a hit. Skim past shots to earn graze points.</p>
       <div class="switch">
         <button id="guide-desk" aria-pressed="true">Desktop</button>
         <button id="guide-xr" aria-pressed="false">Quest</button>
@@ -113,9 +113,8 @@
       <label id="practice-display">Display<select id="display"></select></label>
       <button id="deflect-drill"><svg><use href="#aim"/></svg>Deflect drill <span>3 volleys</span></button>
       <label><span>Auto-bomb <small>Spend a bomb to save your ship from a hit.</small></span><input id="bomb-assist" type="checkbox"></label>
-      <label>Stage<select id="practice-stage">
-        <option value="0">01 · The Gyre</option><option value="1">02 · Solar Wake</option>
-      </select></label>
+      <label>Stage<select id="practice-stage"></select></label>
+      <p class="note" id="brief"></p>
       <div id="drills"></div>
       <label id="phase-label">Boss entry<select id="phase"></select></label>
     </dialog>

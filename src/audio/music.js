@@ -133,9 +133,9 @@ export class Music {
       this.bed.gain.cancelScheduledValues(t);
       this.bed.gain.setTargetAtTime(1, t, 0.06);
     }
-    const solar = songName === 'solar' || songName === 'helix';
-    this.song = solar || songName === 'boss' ? songName : 'stage';
-    if (this.ctx) this.prerender(solar ? 'solar' : 'stage');
+    this.song = songName;
+    const bank = songName === 'boss' ? 'stage' : songName === 'helix' ? 'solar' : songName.replace(/-boss$/, '');
+    if (this.ctx) this.prerender(bank);
     this.arrange(arrangement);
     this.playing = !!this.ctx;
     this.tick();
@@ -173,7 +173,7 @@ export class Music {
     const now = this.ctx.currentTime;
     const cur = this.player;
     let when = now + 0.03;
-    if (cur && (this.song === 'boss' || this.song === 'helix')) {
+    if (cur && (this.song === 'boss' || this.song === 'helix' || this.song.endsWith('-boss'))) {
       // Begin the sentinel on the next downbeat. A restart or return to
       // the menu should respond immediately even during this transition.
       when = cur.t0 + Math.max(0, Math.ceil((when - cur.t0) / cur.barLen)) * cur.barLen;

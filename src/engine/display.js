@@ -68,7 +68,8 @@ export class FlightTimings {
       return;
     }
     const phase = game.boss?.phase;
-    const name = phase === 'crown' || phase === 'lattice' || phase === 'heart' || phase === 'orbit' || phase === 'nova'
+    const name = game.stageIndex > 1 ? (game.boss?.activePhase ? phase : game.world.name + ' ' + game.waveLabel)
+      : phase === 'crown' || phase === 'lattice' || phase === 'heart' || phase === 'orbit' || phase === 'nova'
       ? phase : game.waveLabel.startsWith('WAVE ')
         ? (game.stageIndex ? 'Solar ' : '') + game.waveLabel
         : game.stageIndex ? 'Helix transitions' : 'Gyre transitions';

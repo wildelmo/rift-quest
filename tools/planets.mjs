@@ -1,0 +1,98 @@
+// Offline equirectangular paintings for the observation bay. No raymarching
+// or noise on the headset. Run node tools/planets.mjs [world] with ffmpeg.
+import { execFileSync } from 'node:child_process';
+import { mulberry32, TAU } from '../src/engine/math.js';
+
+const worlds = {
+  glass: { seed: 46, light: [89, 208, 255], dust: [95, 76, 195], bodies: [
+    [-149, 7, 152, 'gas', -0.38, 0.22], [192, -74, 31, 'rock', 0.65],
+  ] },
+};
+
+const W = 3072, H = W / 3;
+const { sin, cos, floor, abs, exp, sqrt, max, min } = Math;
+const mix = (a, b, t) => a + (b - a) * t;
+const sat = t => min(1, max(0, t));
+const smooth = t => t * t * (3 - 2 * t);
+const field = new Float32Array(65536);
+function noise(x, y) {
+  const i = floor(x), j = floor(y);
+  const a = smooth(x - i), b = smooth(y - j);
+  const u = i & 255, v = (i + 1) & 255;
+  const s = (j & 255) << 8, t = ((j + 1) & 255) << 8;
+  return mix(mix(field[s + u], field[s + v], a), mix(field[t + u], field[t + v], a), b);
+}
+function clouds(x, y, n = 5) {
+  let sum = 0, weight = 0.52;
+  for (let i = 0; i < n; i++) {
+    sum += weight * noise(x, y);
+    [x, y] = [1.63 * x - 1.28 * y + 14, 1.28 * x + 1.63 * y];
+    weight *= 0.5;
+  }
+  return sum;
+}
+function body(rgb, light, dx, dy, r, kind, tilt, rings) {
+  const u = (dx * cos(tilt) + dy * sin(tilt)) / r;
+  const v = (dy * cos(tilt) - dx * sin(tilt)) / r;
+  const d = sqrt(u * u + v * v);
+  const side = dx / r;
+  if (d < 1.5) {
+    const air = 0.19 * exp(-abs(d - 1) * 12) + 0.4 * exp(-abs(d - 1) * r * 0.4);
+    if (d <= 1) {
+      const z = sqrt(1 - d * d);
+      const sun = side * 0.78 - dy / r * 0.6 - z * 0.14;
+      const lit = sat(sun + 0.17);
+      const a = clouds(4 * u + z, 5 * v);
+      const b = clouds(16 * u + 7 * a, 16 * v + 3 * z);
+      let shade = 0.18 + a * 0.6 + b * 0.35;
+      let heat = 0, white = 0;
+      if (kind === 'gas') {
+        const swirl = v + 0.065 * a + 0.02 * b + 0.048 * z;
+        const jet = clouds(u * 2, swirl * 45);
+        shade = 0.4 + 0.28 * sin(swirl * 23) + jet * 0.46;
+        white = sat(2 * jet - 0.72) * 0.6;
+      }
+      if (kind === 'rock') {
+        shade *= 0.68;
+        white = 0.35 * b;
+      }
+      for (let c = 0; c < 3; c++) {
+        const col = mix(light[c], 242, white);
+        rgb[c] = 5 + 6 * c + col * (0.05 * a + lit * shade * 0.85) + heat * [255, 106, 28][c];
+      }
+    }
+    for (let c = 0; c < 3; c++) rgb[c] += air * light[c] * sat(0.55 + side - dy / r);
+  }
+  if (rings && (v > 0 || d > 1)) {
+    const q = Math.hypot(u, v / rings);
+    if (q > 1.18 && q < 2.25 && (q < 1.79 || q > 1.86)) {
+      const bands = 0.25 + noise(20, q * 150) * 0.48 + sin(23 * q) * 0.16;
+      const edge = q > 2.1 || q < 1.36 ? 0.24 : 0.85;
+      const shadow = u < -0.66 && v < 0 ? 0.23 : 1;
+      for (let c = 0; c < 3; c++) rgb[c] = mix(rgb[c], (light[c] * 0.56 + 83) * shadow, edge * bands);
+    }
+  }
+}
+function render(key, { seed, light, dust, bodies }) {
+  const rand = mulberry32(seed);
+  for (let i = 0; i < field.length; i++) field[i] = rand();
+  const image = Buffer.alloc(W * H * 3);
+  const rgb = [0, 0, 0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const lon = TAU * x / W, dx = x - W / 2, dy = y - H / 2;
+    const fx = 4 * sin(lon), fy = dy / 150 + 2 * cos(lon) + sin(lon * 2 + seed);
+    const a = clouds(fx, fy);
+    const b = clouds(4 * fx + 5 * a, 4 * fy - 3 * a);
+    const nebula = sat(0.5 + 0.45 * cos(fy + 2) - 0.7 * a) * (0.08 + b * b * 0.68);
+    const star = rand() < 0.005 ? 20 + rand() ** 4 * 207 : rand() * 3;
+    for (let c = 0; c < 3; c++) rgb[c] = 3 + 4 * c + nebula * dust[c] + star;
+    for (const [cx, cy, r, kind, tilt, rings, tint] of bodies) {
+      if (abs(dx - cx) < 2.3 * r && abs(dy - cy) < 2.3 * r)
+        body(rgb, tint || light, dx - cx, dy - cy, r, kind, tilt, rings);
+    }
+    for (let c = 0; c < 3; c++) image[(y * W + x) * 3 + c] = min(255, rgb[c]);
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', W + 'x' + H,
+    '-i', 'pipe:0', '-frames:v', '1', '-quality', '93', '-y', 'public/worlds/' + key + '.webp'], { input: image });
+}
+for (const [key, world] of Object.entries(worlds)) if (!process.argv[2] || process.argv[2] === key) render(key, world);

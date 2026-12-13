@@ -111,7 +111,7 @@ test('Touch Plus buttons map to independent edges on both controllers', () => {
 
 test('a clear cashes in the original stock and cannot award an extra ship', () => {
   const game = Object.assign(Object.create(Game.prototype), {
-    options: { practice: true }, state: 'playing', score: 390000, time: 80,
+    options: { practice: true }, stageIndex: 0, state: 'playing', score: 390000, time: 80,
     ship: { lives: 1, bombs: 2 }, stats: { started: 0 }, maxChain: 7,
     hud: { showPanel(kind, data) { this.result = data; } },
     music: { play() {}, jingle() {} }, screens: { setMode() {}, announce() {} },

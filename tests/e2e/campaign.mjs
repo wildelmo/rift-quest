@@ -204,13 +204,13 @@ async function flight(page, url) {
   const two = await win(['WAVE 1', 'WAVE 2', 'WAVE 3', 'cinder', 'solarch', 'THE HELIX', 'orbit', 'nova'], 5);
   assert.equal(two.stage, 1);
   assert.deepEqual(two.mods.slice(0, 3), one.mods);
-  assert.ok(!two.menu.some(label => label.startsWith('NEXT STAGE')));
-  const replay = await page.evaluate(() => {
+  assert.ok(two.menu.some(label => label.startsWith('NEXT STAGE (GLASS TIDE)')));
+  const entry = await page.evaluate(() => {
     const { game } = window.__rift;
-    game._menuSpec()[1].find(it => it.label.startsWith('PLAY AGAIN')).action('right');
+    game._menuSpec()[1].find(it => it.label.startsWith('NEXT STAGE')).action('right');
     return [game.stageIndex, game.waveIndex, game.mods, game.score];
   });
-  assert.deepEqual(replay, [0, 0, [], 0], 'A fresh campaign starts with no inherited progress');
+  assert.deepEqual(entry, [2, 0, two.mods, two.score]);
   console.log('Solar Wake', two.sections, two.mods);
 }
 

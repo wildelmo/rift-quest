@@ -6,19 +6,22 @@ import { Game } from './game/game.js';
 import { XRInput, DesktopInput, BotInput } from './input/input.js';
 import { seedRandom } from './engine/math.js';
 import * as models from './game/models.js';
+import { CAMPAIGN } from './game/campaign.js';
 import { setupLauncher } from './launcher.js';
 import { setupHangar } from './hangar.js';
 import { configureDisplay, displaySettings, FlightTimings, FrameBudget } from './engine/display.js';
 
 const params = new URLSearchParams(location.search);
-const stageIndex = params.get('stage') === '2' ? 1 : 0;
-const bossWave = stageIndex ? 3 : 4;
+const requested = Number(params.get('stage')) - 1;
+const stageIndex = Number.isInteger(requested) && CAMPAIGN[requested] ? requested : 0;
+const world = CAMPAIGN[stageIndex];
+const bossWave = world.waves.length - (world.boss ? 0 : 1);
 const options = {
   stageIndex,
   bot: params.has('bot'),
   god: params.has('god'),
   speed: Math.max(0.1, Math.min(8, Number(params.get('speed')) || 1)),
-  wave: params.has('boss') ? bossWave : Number(params.get('wave') || 1) - 1,
+  wave: params.has('boss') && world.boss ? bossWave : Number(params.get('wave') || 1) - 1,
   autostart: params.has('autostart') || params.has('bot'),
   mute: params.has('mute'),
   substeps: Math.max(0, Math.min(1200, Math.trunc(Number(params.get('substeps'))) || 0)),
@@ -121,7 +124,7 @@ async function wakeAudio() {
   if (options.mute) return;
   await audio.start().catch(() => {});
   game.applyAudioSettings();
-  audio.music.play(options.stageIndex ? 'solar' : 'stage', 'title');
+  audio.music.play(CAMPAIGN[options.stageIndex].song, 'title');
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -175,7 +178,7 @@ function backToMenu() {
 const roomScene = new THREE.Scene();
 let fakeRoom = null;
 game.onStageChange = index => {
-  if (fakeRoom?.group.visible) fakeRoom.setSolar(!!index);
+  if (fakeRoom?.group.visible) fakeRoom.setSolar(index === 1, CAMPAIGN[index]);
 };
 game.prepareNextStage = () => {
   if (fakeRoom?.group.visible) fakeRoom.group.prepareSolar();
@@ -237,7 +240,7 @@ async function startDesktop() {
   placeDesktopCamera();
   ui.overlay.classList.add('hidden');
   camera.updateMatrixWorld();
-  options.xr = false;
+  options.xr = options.passthrough = false;
   game.screens.showText = false;
   game.hud.setDesktopCamera(camera);
   desktopInput.reset();
@@ -277,6 +280,7 @@ async function startXR(kind) {
   }
   game.hud.setDesktopCamera(null);
   options.xr = true;
+  options.passthrough = kind === 'ar';
   game.screens.showText = true;
   xrInput.reset();
   if (kind === 'vr') {

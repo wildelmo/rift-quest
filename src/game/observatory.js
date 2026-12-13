@@ -338,7 +338,7 @@ export function observatory(width, depth, height, centerZ) {
   const bay = architecture(width, depth, height, centerZ);
   const backdrop = sky(), night = backdrop.material.map;
   const colors = bay.geometry.attributes.color;
-  let solar = false, sun, original, worker;
+  let solar = false, sun, original, worker, current, planet;
   // The next panorama is independent of scene state. Generate it during
   // the first boss encounter and transfer the pixels without a CPU readback.
   function cancelBake() {
@@ -368,19 +368,32 @@ export function observatory(width, depth, height, centerZ) {
       worker.postMessage(null);
     } catch { cancelBake(); }
   };
-  room.setSolar = active => {
-    if (active === solar) return;
+  room.setSolar = (active, world) => {
+    if (active === solar && current === world) return;
     solar = active;
-    // Direct practice launches, or devices that lack worker canvas support.
+    current = world;
     cancelBake();
-    sun ??= skyTexture(solarSky(() => document.createElement('canvas')));
-    original ??= colors.array.slice();
+    if (solar) sun ??= skyTexture(solarSky(() => document.createElement('canvas')));
     backdrop.material.map = solar ? sun : night;
-    // Retain both batches. Blue window light becomes reflected firelight.
-    if (solar) {
+    // Keep only one frontier sky resident. A late decode after exit or a
+    // stage swap must never replace the sky behind the current encounter.
+    planet?.dispose();
+    planet = null;
+    if (world?.tint) {
+      const texture = new THREE.TextureLoader().load(
+        import.meta.env.BASE_URL + 'worlds/' + world.song + '.webp',
+        map => { if (map === planet) backdrop.material.map = map; else map.dispose(); }
+      );
+      texture.colorSpace = THREE.SRGBColorSpace;
+      planet = texture;
+    }
+    original ??= colors.array.slice();
+    const tint = world?.tint && new THREE.Color(world.tint[0]);
+    if (solar || tint) {
       for (let i = 0; i < colors.count; i++) {
         const r = original[3 * i], g = original[3 * i + 1], b = original[3 * i + 2];
-        colors.setXYZ(i, r + b * 0.84, g * 0.7, b * 0.44 + r * 0.13);
+        if (solar) colors.setXYZ(i, r + b * 0.84, g * 0.7, b * 0.44 + r * 0.13);
+        else colors.setXYZ(i, r * 0.6 + b * tint.r * 0.72, g * 0.4 + b * tint.g * 0.61, b * (0.33 + tint.b * 0.66));
       }
     } else colors.array.set(original);
     colors.needsUpdate = true;

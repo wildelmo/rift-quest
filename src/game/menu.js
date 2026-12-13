@@ -126,7 +126,7 @@ export class Menu {
     const headingY = STANDARD.top * PPM * 0.54;
     let head = this.title;
     if (this.side && this.game.state !== 'title') {
-      head = this.game.state === 'victory' && !this.game.stageIndex ? 'WHAT’S NEXT' : 'NEXT RUN';
+      head = this.game.state === 'victory' && this.game.following ? 'WHAT’S NEXT' : 'NEXT RUN';
     }
     icon(ctx, paused ? 'pause' : head === 'OPTIONS' ? 'tune' : 'next', 72, headingY, 60, accent);
     label(ctx, head, 128, headingY, 55, C.light, { font: display, weight: 900, fit: w * 0.74, spacing: 0.045 });
