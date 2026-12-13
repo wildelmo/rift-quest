@@ -5,9 +5,11 @@ import { Helix } from './helix.js';
 import { Sentinel } from './frontier/sentinel.js';
 import { glass } from './frontier/glass.js';
 
+import { forge } from './frontier/forge.js';
 const phases = (...names) => names.map(name => ({ name }));
 const frontier = [
   glass,
+  forge,
 ];
 
 export const CAMPAIGN = [

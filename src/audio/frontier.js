@@ -14,6 +14,13 @@ export const THEMES = {
     call: [4, 8, 9, 5, 4], reply: [11, 9, 8, 4, 5],
     boss: { bpm: 152, chords: [0, 0, 5, 4, 2, 1, 3, 6], motif: [9, 8, 4, 2, 0], beat: [0, 3, 7, 9, 12] },
   },
+  forge: {
+    bpm: 142, tonic: 36, mode: minor, voice: 'brass', toms: true,
+    chords: [0, 0, 2, 1, 5, 4, 3, 4, 0, 2, 6, 4],
+    beat: [0, 4, 6, 8, 12], bass: [0, 2, 4, 7, 8, 12, 14], rhythm: [0, 2, 4, 8, 11, 12],
+    call: [0, 0, 4, 3, 2, 0], reply: [7, 4, 5, 4, 1, 2],
+    boss: { bpm: 156, chords: [0, 1, 0, 4, 5, 3, 1, 0], motif: [7, 2, 2, 3, 4, 1], beat: [0, 2, 5, 8, 10, 13] },
+  },
 };
 
 export function suite(key) {

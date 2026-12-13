@@ -7,6 +7,9 @@ const worlds = {
   glass: { seed: 46, light: [89, 208, 255], dust: [95, 76, 195], bodies: [
     [-149, 7, 152, 'gas', -0.38, 0.22], [192, -74, 31, 'rock', 0.65],
   ] },
+  forge: { seed: 154, light: [255, 128, 64], dust: [184, 58, 33], bodies: [
+    [144, -61, 201, 'lava', 0.54], [-194, 37, 47, 'rock', -0.2],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -51,6 +54,11 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         const jet = clouds(u * 2, swirl * 45);
         shade = 0.4 + 0.28 * sin(swirl * 23) + jet * 0.46;
         white = sat(2 * jet - 0.72) * 0.6;
+      }
+      if (kind === 'lava') {
+        const fault = abs(clouds(u * 5 + a * 4, v * 5 + b * 2) - 0.54);
+        heat = (exp(-fault * 165) + 0.46 * exp(-fault * 22)) * sat(b * 2 - 0.26);
+        shade = 0.11 + 0.62 * a * b;
       }
       if (kind === 'rock') {
         shade *= 0.68;

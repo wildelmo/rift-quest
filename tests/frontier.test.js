@@ -16,9 +16,9 @@ function rig(world) {
   const g = {
     room, world, arena: room.arena, scheduler: new Scheduler(), ship: { pos: new Vector3() },
     lasers: new Lasers(room.arena), bullets: new EnemyBullets(room.arena), enemies: [], pendingSpawns: 0,
-    fx: { ring() {}, spawn() {}, inward() {}, explode() {}, flash() {} }, haptic() {},
+    fx: { ring() {}, spawn() {}, inward() {}, explode() {}, flash() {}, vent() {}, shedWing() {} }, haptic() {},
     onBossReady() {}, onBossPhase() {}, onBossPartDestroyed() {}, onBossDying() {}, onBossExploded() {},
-    onEnemyDamaged() {}, onEnemyKilled() {}, _hintOnce() {}, worldPos: p => p, sfx: { play() {} },
+    onEnemyDamaged() {}, onEnemyKilled() {}, _hintOnce() {}, worldPos: p => p, sfx: { play() {}, loop() {} },
     openRifts(names) { for (const key of names) room.rifts[key].setOpen(1); },
     hasHostiles() { return this.pendingSpawns || this.enemies.some(e => e.alive) || this.swarm.active; },
     headLocal: room.headLocal, dt: 1 / 60, stats: {}, time: 0, hud: { showHint() {} }, addScore() {},
