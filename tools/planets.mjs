@@ -20,6 +20,9 @@ const worlds = {
   veil: { seed: 82, light: [66, 238, 167], dust: [41, 155, 137], bodies: [
     [86, 159, 264, 'ocean', -0.33], [-167, -74, 37, 'rock', 0.8],
   ] },
+  storm: { seed: 203, light: [178, 123, 254], dust: [84, 76, 194], bodies: [
+    [177, -46, 245, 'storm', 0.18], [-199, -60, 63, 'gas', 0.19, 0.17, [164, 190, 253]],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -85,6 +88,18 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         for (let c = 0; c < 3; c++) {
           rgb[c] = 6 + lit * (mix([20, 79, 149][c], light[c], reef) * shade + cloud * 90) +
             exp(-aurora * 32) * [43, 230, 129][c] * (0.27 + b) + light[c] * air;
+        }
+        return;
+      }
+      if (kind === 'storm') {
+        const h = Math.hypot((u + 0.53) * 0.53, v - 0.23);
+        const wind = v + 0.07 * a + 0.05 * sin(36 * h - b * 2) * exp(-4 * h);
+        const front = clouds(u * 4 + z, 47 * wind);
+        shade = front + 0.25 * sin(wind * 15) + 0.11;
+        white = sat(3.4 * front - 1.8);
+        const bolt = exp(-240 * abs(u + 0.38 + 0.08 * b - v * 0.13)) * exp(-14 * abs(v - 0.08));
+        for (let c = 0; c < 3; c++) {
+          rgb[c] = 8 + light[c] * (air + 0.12 * front + sat(sun + 0.4) * shade * 0.68) + 75 * white + 280 * bolt;
         }
         return;
       }

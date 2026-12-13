@@ -34,6 +34,13 @@ export const THEMES = {
     call: [2, 4, 7, 5, 8], reply: [9, 11, 8, 5, 4],
     boss: { bpm: 138, chords: [3, 2, 0, 1, 3, 2, 6, 0], motif: [7, 9, 4, 5, 7], beat: [0, 3, 6, 10, 13] },
   },
+  storm: {
+    bpm: 168, tonic: 39, mode: minor, voice: 'keys',
+    chords: [0, 2, 0, 5, 6, 4, 3, 2, 0, 1, 5, 6],
+    beat: [0, 3, 5, 10, 13], bass: [0, 2, 5, 6, 8, 10, 13, 15], rhythm: [0, 2, 3, 6, 10, 13],
+    call: [0, 7, 4, 2, 1, 4], reply: [11, 9, 7, 4, 3],
+    boss: { bpm: 178, chords: [0, 2, 3, 1, 0, 2, 5, 4], motif: [11, 4, 7, 9, 7], beat: [0, 5, 8, 11, 14] },
+  },
 };
 
 export function suite(key) {
