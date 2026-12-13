@@ -29,7 +29,7 @@ try {
       render() {}
     });
   ` });
-  await page.goto(server.url + '?mute');
+  await page.goto(server.url + '?mute&stage=' + (process.env.RIFT_STAGE || 1));
   // Test re-entry without a page reload, and both the mixed and virtual room.
   for (const [mode, hand, bomb, menu] of [['ar', 'left', 'x-button', 'y-button'], ['vr', 'right', 'a-button', 'b-button']]) {
     const press = (id, value) => page.evaluate(([hand, id, value]) =>

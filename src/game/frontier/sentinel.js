@@ -83,6 +83,9 @@ class Node {
     if (!this.alive) return;
     const p = this.object.position;
     this.boss.activePhase.pose(p, this.index, this.boss.time, this.boss);
+    const size = this.boss.activePhase.pulse?.(this.boss.time) ?? 1;
+    this.object.scale.setScalar(size);
+    this.radius = 0.082 * size;
     this.object.rotation.z = this.boss.age * (this.index % 2 ? -1 : 1);
     if (dt > 0) this.vel.addVectors(this.boss.root.position, p).sub(this.pos).divideScalar(dt);
     this.pos.addVectors(this.boss.root.position, p);

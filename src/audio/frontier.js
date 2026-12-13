@@ -68,6 +68,13 @@ export const THEMES = {
     call: [0, 7, 6, 4, 2], reply: [8, 7, 6, 5, 4],
     boss: { bpm: 149, chords: [0, 1, 4, 0, 3, 5, 6, 4], motif: [11, 8, 7, 6, 4], beat: [0, 3, 6, 8, 12] },
   },
+  zenith: {
+    bpm: 148, tonic: 38, mode: minor, voice: 'reed', toms: true,
+    chords: [0, 5, 2, 6, 3, 5, 6, 4, 0, 2, 3, 4],
+    beat: [0, 4, 8, 11, 14], bass: [0, 2, 3, 6, 8, 10, 12, 14], rhythm: [0, 3, 6, 8, 14],
+    call: [4, 7, 9, 8, 7], reply: [11, 9, 7, 8, 4],
+    boss: { bpm: 170, chords: [0, 0, 3, 4, 5, 6, 4, 0], motif: [4, 7, 9, 8, 4, 7], beat: [0, 3, 5, 8, 11, 14] },
+  },
 };
 
 export function suite(key) {

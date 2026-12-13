@@ -4,7 +4,6 @@ import { Gyre } from './boss.js';
 import { Helix } from './helix.js';
 import { Sentinel } from './frontier/sentinel.js';
 import { glass } from './frontier/glass.js';
-
 import { forge } from './frontier/forge.js';
 import { drift } from './frontier/drift.js';
 import { veil } from './frontier/veil.js';
@@ -13,6 +12,8 @@ import { mirror } from './frontier/mirror.js';
 import { ghost } from './frontier/ghost.js';
 import { red } from './frontier/red.js';
 import { eventide } from './frontier/eventide.js';
+import { zenith } from './frontier/zenith.js';
+
 const phases = (...names) => names.map(name => ({ name }));
 const frontier = [
   glass,
@@ -24,6 +25,7 @@ const frontier = [
   ghost,
   red,
   eventide,
+  zenith,
 ];
 
 export const CAMPAIGN = [

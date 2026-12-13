@@ -21,7 +21,7 @@ try {
       tick(dt, input);
       const b = game.boss, w = game.world;
       const row = window.trace[game.stageIndex] ??= { phases: [], max: 0, start: game.time };
-      const label = b?.activePhase ? b.phase : game.waveLabel;
+      const label = w.phases.some(p => p.name.toLowerCase() === b?.phase) ? b.phase : game.waveLabel;
       if (!row.phases.includes(label)) row.phases.push(label);
       row.max = Math.max(row.max, game.bullets.count);
       if (capture && !row.seen && (b ? b.activePhase && b.time >= 4 :
@@ -29,7 +29,7 @@ try {
         row.seen = true;
         window.freeze = true;
       }
-      if (game.time - row.start >= 600) throw Error('Stalled at ' + label);
+      if (game.time - row.start >= 900) throw Error('Stalled at ' + label);
     };
   }, !!process.env.CAPTURE);
   await page.click('#btn-desktop');

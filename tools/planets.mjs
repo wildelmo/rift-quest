@@ -36,6 +36,9 @@ const worlds = {
   eventide: { seed: 772, light: [255, 176, 95], dust: [144, 79, 102], bodies: [
     [-137, -6, 167, 'singularity', -0.26], [214, 57, 52, 'rock', 0.78],
   ] },
+  zenith: { seed: 316, light: [99, 183, 255], dust: [195, 102, 62], bodies: [
+    [0, 604, 576, 'dawn', 0.22], [-194, -66, 45, 'rock', -0.11],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -145,6 +148,12 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         shade = 0.59 + 0.25 * dune - 0.23 * ridge + a * 0.22;
         white = sat((abs(v) + 0.11 * b - 0.85) * 16) + 0.09 * a;
       }
+      if (kind === 'dawn') {
+        const cloud = sat(4 * (clouds(u * 20 + b * 3, v * 80 + 2 * z) - 0.52));
+        white = cloud * 0.85;
+        shade = (0.37 + 0.39 * a + 0.44 * cloud) * exp(-z * 1.7);
+        heat = sat(1 - 11 * z) * 0.48;
+      }
       if (kind === 'rock') {
         shade *= 0.68;
         white = 0.35 * b;
@@ -191,6 +200,12 @@ function render(key, { seed, light, dust, bodies }) {
     } else for (const [cx, cy, r, kind, tilt, rings, tint] of columns[x]) {
       if (abs(dx - cx) < 2.3 * r && abs(dy - cy) < 2.3 * r)
         body(rgb, tint || light, dx - cx, dy - cy, r, kind, tilt, rings);
+    }
+    if (key === 'zenith') {
+      const sun = Math.hypot(dx - 129, dy - 42);
+      const rays = 0.25 * exp(-abs(dy - 42) / 3 - abs(dx - 129) / 211);
+      const halo = sat(9 - sun) + 0.72 * exp(-sun / 51) + 0.58 * exp(-sun / 17);
+      for (let c = 0; c < 3; c++) rgb[c] += (rays + halo) * [255, 206, 142][c];
     }
     for (let c = 0; c < 3; c++) image[(y * W + x) * 3 + c] = min(255, rgb[c]);
   }
