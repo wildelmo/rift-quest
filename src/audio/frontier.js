@@ -27,6 +27,13 @@ export const THEMES = {
     beat: [0, 5, 8, 11, 14], bass: [0, 2, 3, 6, 8, 10, 11, 14], rhythm: [0, 4, 7, 10],
     call: [0, 2, 4, 8], reply: [9, 7, 4, 5],
   },
+  veil: {
+    bpm: 116, tonic: 38, mode: dorian, voice: 'bell',
+    chords: [0, 3, 0, 6, 2, 1, 3, 5, 0, 3, 1, 6],
+    beat: [0, 3, 8, 13], bass: [0, 5, 6, 9, 12], rhythm: [0, 3, 6, 8, 13],
+    call: [2, 4, 7, 5, 8], reply: [9, 11, 8, 5, 4],
+    boss: { bpm: 138, chords: [3, 2, 0, 1, 3, 2, 6, 0], motif: [7, 9, 4, 5, 7], beat: [0, 3, 6, 10, 13] },
+  },
 };
 
 export function suite(key) {

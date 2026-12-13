@@ -17,6 +17,9 @@ const worlds = {
       return [x, 64 + x * 0.28 + Math.sin(i * 31) * (18 + i * 0.14), 1.2 + 10 * (i % 17 / 17) ** 4, 'rock', i];
     }),
   ] },
+  veil: { seed: 82, light: [66, 238, 167], dust: [41, 155, 137], bodies: [
+    [86, 159, 264, 'ocean', -0.33], [-167, -74, 37, 'rock', 0.8],
+  ] },
 };
 
 const W = 3072, H = W / 3;
@@ -72,6 +75,18 @@ function body(rgb, light, dx, dy, r, kind, tilt, rings) {
         if (crack < 0.055 || (crack < 0.29 && v > 0.25 && b < 0.5)) return;
         heat = exp(-crack * 20) * 0.63;
         white = b * 0.67;
+      }
+      if (kind === 'ocean') {
+        const reef = sat((a + 0.17 * b - 0.65) * 18);
+        const cloud = sat((clouds(u * 8 - b, v * 14 + a * 4) - 0.5) * 4);
+        shade = 0.3 + 0.32 * reef + cloud * 0.42;
+        white = 0.88 * cloud;
+        const aurora = abs(v + 0.77 + a * 0.14 - sin(u * 11) * 0.028);
+        for (let c = 0; c < 3; c++) {
+          rgb[c] = 6 + lit * (mix([20, 79, 149][c], light[c], reef) * shade + cloud * 90) +
+            exp(-aurora * 32) * [43, 230, 129][c] * (0.27 + b) + light[c] * air;
+        }
+        return;
       }
       if (kind === 'rock') {
         shade *= 0.68;
