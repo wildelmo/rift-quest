@@ -58,12 +58,13 @@ export function rake(g, from, target, angle, count = 9, spread = 0.94, kind = 'a
 
 // Parallel rows remain legible in depth. A missing section always spans
 // several ship diameters, even on Hard where no rounds are thinned out.
-export function gate(g, angle, gap, offset = 0, kind = 'medium', speed = 0.47) {
+export function gate(g, angle, gap, offset = 0, kind = 'medium', speed = 0.47, source = null) {
+  const opts = source === null ? undefined : { source };
   const c = Math.cos(angle), s = Math.sin(angle);
   for (let i = -10; i <= 10; i++) {
     const t = i * 0.053;
     if (Math.abs(t - gap) < 0.081) continue;
-    g.bullets.spawn(c * t - s * offset, s * t + c * offset, -1.34, 0, 0, speed, kind);
+    g.bullets.spawn(c * t - s * offset, s * t + c * offset, -1.34, 0, 0, speed, kind, opts);
   }
   g.sfx.play('enemyShotBig', g.worldPos(centre()), { vol: 0.56, rate: 1.25 });
 }

@@ -164,20 +164,84 @@ test('Prism · damaging the charging jaw interrupts its aimed burst', () => {
   }
 });
 
-test('Ember Forge · a strike locks its row at the warning, never follows a dodge', () => {
-  for (const aligned of [true, false]) {
+test('Pursuit · hunters track movement, commit to the chime and clear their sights on death', () => {
+  for (const interrupt of [false, true]) {
     const g = rig(frontier[1]);
-    g.ship.pos.y = aligned ? 0.02 : 0.32;
     g.scheduler.start(g.world.waves[0].script(g));
-    for (let i = 0; i < 168; i++) g.tick();
-    assert.equal(g.enemies.length, 3);
+    for (let i = 0; i < 111; i++) g.tick();
+    const h = g.enemies[0];
+    assert.equal(h.action, 'stalk');
+    const before = h.pos.x;
+    g.ship.pos.set(-0.29, 0.14, 0.02);
+    for (let i = 0; i < 74; i++) g.tick();
+    assert.ok(h.pos.x < before - 0.16);
+    assert.equal(h.action, 'lock');
+    const locked = h.mark.position.clone();
+    assert.equal(locked.x, g.ship.pos.x);
+    assert.ok(h.mark.visible);
+    g.ship.pos.x = 0.36;
+    if (interrupt) h.damage(25);
+    g.bullets.cancelAll(false);
+    for (let i = 0; i < 80; i++) g.tick();
+    assert.deepEqual(h.mark.position, locked);
+    if (interrupt) {
+      assert.equal(h.action, 'stunned');
+      assert.equal(g.bullets.count, 0);
+    } else {
+      assert.equal(h.action, 'recover');
+      assert.equal(h.pos.x, locked.x);
+      assert.ok(h.pos.z <= -0.37 && g.bullets.count > 0);
+    }
+    h.damage(500);
+    assert.ok(!h.alive && !h.mark.parent && !h.group.parent);
+  }
+});
+
+test('Flashpoint · firing early clears local shots, timing a blast damages the carrier too', () => {
+  for (const early of [true, false]) {
+    const g = rig(frontier[1]);
+    g.scheduler.start(g.world.waves[1].script(g));
+    g.onEnemyKilled = e => {
+      if (e.cancelRadius) g.bullets.cancelRadius(e.pos.x, e.pos.y, e.pos.z, e.cancelRadius);
+    };
+    for (let i = 0; i < (early ? 128 : 213); i++) g.tick();
+    const [ship, cell] = g.enemies;
+    assert.equal(ship.kind, 'carrier');
+    assert.equal(cell.kind, 'fuel');
+    assert.equal(cell.primed, !early);
+    const { x, y, z } = cell.pos;
+    const near = g.bullets.spawn(x, y, z, 0, 0, 0.3, 'amber', { force: true });
+    cell.damage(cell.hp);
+    assert.ok(!near.alive);
+    assert.equal(ship.maxHp - ship.hp, early ? 0 : 296);
+    ship.damage(ship.hp);
+    for (let i = 0; i < 360; i++) g.tick();
+    assert.equal(g.enemies.length, 2);
+  }
+});
+
+test('Breach · the locked strike destroys the chosen door and stops only its threat', () => {
+  for (const side of [-1, 1]) {
+    const g = rig(frontier[1]);
+    g.ship.pos.x = side * 0.218;
+    g.scheduler.start(g.world.waves[2].script(g));
+    for (let i = 0; i < 264; i++) g.tick();
+    const [left, right, guard] = g.enemies;
+    const curtain = () => g.bullets.live.some(b => b.source === left.group.id);
+    assert.ok(guard.alive && curtain());
     const beam = g.lasers.items[0];
-    assert.equal(beam.origin.y, g.ship.pos.y);
-    g.ship.pos.y = aligned ? 0.32 : 0.02;
-    for (let i = 0; i < 93; i++) g.tick();
+    assert.ok(Math.abs(beam.origin.x - g.ship.pos.x) < 1e-6);
+    g.ship.pos.x *= -1;
+    for (let i = 0; i < 86; i++) g.tick();
     assert.equal(beam.state, 'fire');
-    assert.notEqual(beam.origin.y, g.ship.pos.y);
-    assert.ok(g.enemies.every(e => e.alive !== aligned));
+    assert.equal(left.alive, side > 0);
+    assert.equal(right.alive, side < 0);
+    assert.equal(guard.alive, right.alive);
+    assert.equal(curtain(), left.alive);
+    const survivor = left.alive ? left : right;
+    survivor.damage(survivor.hp);
+    for (let i = 0; i < 56; i++) g.tick();
+    assert.ok(g.enemies.some(e => e.alive && e.kind === 'reactor'));
   }
 });
 

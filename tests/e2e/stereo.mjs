@@ -20,7 +20,9 @@ const scenes = {
     { name: 'Prism', wave: 3, steps: 715, phase: 'spines' },
   ],
   4: [
-    { name: 'Hammer Fall', wave: 0, steps: 316, phase: 'dormant' },
+    { name: 'Hot Pursuit', wave: 0, steps: 316, phase: 'dormant' },
+    { name: 'Flashpoint', wave: 1, steps: 325, phase: 'dormant' },
+    { name: 'Breach', wave: 2, steps: 325, phase: 'dormant' },
     { name: 'Anvil', wave: 3, steps: 735, phase: 'press' },
   ],
   5: [
