@@ -8,6 +8,7 @@ import { Scheduler } from '../src/engine/coroutines.js';
 import { Room } from '../src/game/room.js';
 import { Swarm } from '../src/game/enemies.js';
 import { EnemyBullets, Lasers } from '../src/game/bullets.js';
+import { Hunter } from '../src/game/frontier/hunter.js';
 
 function rig(world) {
   const room = new Room(new Scene());
@@ -197,6 +198,52 @@ test('Pursuit · hunters track movement, commit to the chime and clear their sig
   }
 });
 
+test('Ember Forge · one tap turns one hunter, the next cuts a path to the aimed target', () => {
+  for (const lost of [false, true]) {
+    const g = rig(frontier[1]);
+    const size = g.arena.children.length;
+    const boss = g.boss = g.world.createBoss(g);
+    g.ship.active = true;
+    g.ship.forward = new Vector3(0, 0, -1);
+    g.deflector = { active: true, activatedAt: 0 };
+    const hunter = new Hunter(g, 1);
+    const other = new Hunter(g, -1);
+    const red = other.model.userData.glow.material;
+    for (let i = 0; i < 138; i++) g.tick();
+    assert.ok(hunter.canHijack && !boss.wing, 'a pulse used before lock cannot steal a hunter later');
+    g.deflector.activatedAt++;
+    g.tick();
+    assert.ok(!hunter.alive && other.alive && !hunter.mark.parent);
+    const wing = boss.wing;
+    assert.equal(wing.model, hunter.model);
+    assert.notEqual(wing.model.userData.glow.material, red);
+    assert.equal(other.model.userData.glow.material, red);
+    other.remove();
+    const target = (x) => ({
+      pos: new Vector3(x, 0, -1), alive: true, hp: 400, damage(amount) { this.hp -= amount; },
+    });
+    const straight = target(0), flank = target(-0.21);
+    g.targets = [flank, straight];
+    for (let i = 0; i < 60; i++) g.tick();
+    assert.equal(wing.mode, 'escort');
+    assert.ok(!g.hasHostiles());
+    g.deflector.activatedAt++;
+    g.tick();
+    assert.equal(wing.target, straight);
+    const shot = x => g.bullets.spawn(x, 0.1, -0.6, 0, 0, 0, 'amber', { force: true });
+    const near = shot(0.06), far = shot(-0.45);
+    g.ship.forward.copy(flank.pos).normalize();
+    if (lost) straight.alive = false;
+    for (let i = 0; i < 85; i++) g.tick();
+    assert.ok(!near.alive && far.alive);
+    assert.equal(straight.hp, lost ? 400 : 210);
+    assert.equal(flank.hp, 400);
+    assert.equal(wing.mode, 'escort');
+    boss.dispose();
+    assert.equal(g.arena.children.length, size);
+  }
+});
+
 test('Flashpoint · firing early clears local shots, timing a blast damages the carrier too', () => {
   for (const early of [true, false]) {
     const g = rig(frontier[1]);
@@ -259,6 +306,55 @@ test('Anvil · a moving press takes a marked strike and disappears when broken',
   g.tick();
   assert.ok(!boss.shells[1].visible && boss.shells[2].visible);
   assert.equal(boss.phase, 'press');
+});
+
+test('Anvil · the rush stays on the mark and a last-frame wingman command stops the burst', () => {
+  for (const intercept of [false, true]) {
+    const g = rig(frontier[1]);
+    const boss = g.boss = g.world.createBoss(g);
+    g.ship.active = true;
+    g.ship.forward = new Vector3(1, 0, 0);
+    g.ship.pos.set(-0.23, 0.16, 0);
+    g.deflector = { active: false, ready: true };
+    g.targets = [];
+    if (intercept) {
+      new Hunter(g, 1);
+      for (let i = 0; i < 135; i++) g.tick();
+      g.deflector.active = true;
+      g.deflector.activatedAt = g.time;
+      g.tick();
+      g.deflector.active = false;
+    }
+    boss.begin(1);
+    for (let i = 0; i < 360 && !boss.mark.visible; i++) g.tick();
+    assert.ok(boss.shells[3].visible && boss.shells[4].visible && boss.mark.visible);
+    const [core] = boss.parts;
+    g.targets.push(core);
+    const mark = boss.mark.position.clone();
+    g.ship.pos.x = 0.27;
+    for (let i = 0; i < 86; i++) g.tick();
+    assert.deepEqual(boss.mark.position, mark);
+    assert.equal(boss.lock.fired, undefined);
+    g.bullets.cancelAll(false);
+    if (intercept) {
+      g.deflector.active = true;
+      g.deflector.activatedAt = g.time;
+    }
+    for (let i = 0; i < 37; i++) g.tick();
+    assert.ok(!boss.mark.visible);
+    if (intercept) {
+      assert.ok(boss.lock.broken && !boss.lock.fired);
+      assert.equal(core.maxHp - core.hp, 390);
+      assert.equal(g.bullets.count, 0);
+    } else {
+      assert.ok(boss.lock.fired && g.bullets.count > 0);
+      assert.ok(Math.abs(core.pos.x + 0.23) < 0.001 && core.pos.z < -0.75);
+    }
+    const wing = boss.wing;
+    core.damage(core.hp);
+    g.tick();
+    if (wing) assert.ok(!wing.model.parent);
+  }
 });
 
 test('Drift Belt · extracting empty or saving all 22 crew takes the same time', () => {

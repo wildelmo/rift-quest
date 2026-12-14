@@ -2,7 +2,8 @@ import { BoxGeometry, CylinderGeometry, Mesh, MeshBasicMaterial } from 'three';
 import { Enemy } from '../enemies.js';
 import { COLORS } from '../fx.js';
 import { sunbeams } from '../sunbeams.js';
-import { Hunter } from './hunter.js';
+import { Hunter, deflectKey } from './hunter.js';
+import { Anvil, mandible, moveJaw, moveHead, meltdown } from './anvil.js';
 import { Foundry } from './sentinel.js';
 import { launch, flank, gate, v, mouth, clear, signal, live, rake, wheel } from './flight.js';
 
@@ -52,7 +53,7 @@ function vent(b) {
 }
 
 function* pursuit(g) {
-  yield* launch(g, 'hunt', 'DODGE THE MARK  ·  FIRE INTO OPEN JAWS');
+  yield* launch(g, 'hunt', 'HIJACK  ·  TAP ' + deflectKey(g) + ' AT LOCK');
   const scout = new Hunter(g, 1);
   scout.dropCapsule = true;
   yield clear(g);
@@ -369,16 +370,15 @@ function pressY(i, t) {
   const wind = (1 + sin(i * PI + 1.63 * t)) * 0.5;
   return 0.141 - 0.389 * wind ** 3;
 }
-function heart(p, t) {
-  return p.set(0.217 * sin(t * 1.1), -0.082 + 0.065 * cos(t * 3.3), 0.21);
-}
 
 export const forge = {
   name: 'Ember Forge', song: 'forge', boss: 'ANVIL', tint, objective: true,
-  brief: 'Break a hunter’s rush, detonate fuel beside a carrier and tear open the factory before Anvil arrives.',
+  createBoss: g => new Anvil(g),
+  brief: 'Steal a hunter with the deflector. Send it through incoming fire, crack the foundry and face Anvil.',
   waves: [['HOT PURSUIT', pursuit], ['FLASHPOINT', flashpoint], ['BREACH', breach]],
-  layers: ['torso', 'press', 'press'],
+  layers: ['torso', 'press', 'press', 'jaw', 'jaw'],
   build(b, name) {
+    if (name === 'jaw') return mandible(b);
     if (name === 'press') {
       for (const x of [0.048, 0.095]) {
         b.add(new CylinderGeometry(0.024, 0.024, 0.49, 8), steel, { pos: [x, 0.227, -0.025], mirrorX: true });
@@ -419,13 +419,16 @@ export const forge = {
   buildTarget: vent,
   targetRoll: () => 0,
   move(body, t, phase, boss, i) {
+    if (i >= 3) {
+      moveJaw(body, t, phase, boss, i === 3 ? -1 : 1);
+      body.rotation.y = 0;
+      return;
+    }
     if (i) {
       body.visible = !phase && boss.parts[i - 1]?.alive !== false;
       body.position.set(i === 1 ? -0.388 : 0.388, pressY(i - 1, t), 0.051);
     } else if (phase) {
-      heart(body.position, t);
-      body.position.y += 0.082;
-      body.position.z = 0;
+      moveHead(body, t, boss);
     } else body.position.y = 0.014 * sin(t * 3.26);
     body.rotation.y = 0;
   },
@@ -449,21 +452,6 @@ export const forge = {
         yield 0.52;
       },
     },
-    {
-      name: 'Meltdown', hint: 'ALIGN THE FURNACE  ·  SIDESTEP THE STRIKE', hp: [1680],
-      pose(p, i, t) { heart(p, t); },
-      *attack(b, k) {
-        const g = b.game, p = b.parts[0].pos;
-        yield* stamp(g, b.parts, true, b.owner, 1.22);
-        const mark = g.ship.pos.clone();
-        signal(g, p, 0.4);
-        yield 0.4;
-        for (let i = 0; i < 6; i++) {
-          wheel(g, p, mark, 15, 0.078 + i * 0.067, k + i * 0.1, i < 3 ? 'red' : 'amber');
-          yield 0.156;
-        }
-        yield 0.93;
-      },
-    },
+    meltdown,
   ],
 };

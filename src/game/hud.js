@@ -25,7 +25,7 @@ function drawPulse(ctx, d, status, x, y, width, wrist = false) {
   if (wrist) {
     label(ctx, status, x + width - 4, y + 29, 41, tint, { ...right, spacing: 0.07 });
   } else {
-    label(ctx, 'DEFLECT', x + 75, y + 14, 31, C.text, { fit: width - 74 });
+    label(ctx, d.game.boss?.wing ? 'WINGMAN' : 'DEFLECT', x + 75, y + 14, 31, C.text, { fit: width - 74 });
     label(ctx, status, x + 75, y + 56, 39, tint, { fit: width - 74 });
   }
   const barY = y + (wrist ? 62 : 80);
@@ -408,7 +408,7 @@ export class Hud {
     const deflect = pulseStatus(g.deflector);
     const chain = g.chain > 0 ? Math.ceil(clamp(g.chainTimer / 1.4, 0, 1) * 7) : 0;
     const boosted = ship.weaponBoost > 0, drones = ship.droneBoost > 0;
-    const st = `${boosted}|${drones}|${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.weapon}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${chain}|${g.waveLabel}|${g.options.practice}|${g.stageIndex}|${deflect}`;
+    const st = `${boosted}|${drones}|${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.weapon}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${chain}|${g.waveLabel}|${g.options.practice}|${g.stageIndex}|${deflect}|${!!g.boss?.wing}`;
     if (st === this.stripState) return;
     this.stripState = st;
     const p = this.strip;

@@ -175,7 +175,7 @@ changes the light on the portals, wall panels and flight deck.
 | Stage | Objective | Music BPM, flight / boss |
 | --- | --- | --- |
 | [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Cut the curtains and break Prism’s spines | 104 / 136 |
-| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Interrupt a pack of hunters, detonate fuel beside a carrier and break into the factory before Anvil arrives | 116 / 144 |
+| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Hijack a hunter with the deflector and send it back through the factory's fire to intercept Anvil | 116 / 144 |
 | [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Rescue up to 22 crew from the moving gaps before extraction | 138 |
 | [06 · Verdant Veil](https://wildelmo.github.io/rift-quest/?stage=6) | Silence five spirals by breaking Orchid’s petals | 116 / 138 |
 | [07 · Thunderhead](https://wildelmo.github.io/rift-quest/?stage=7) | Bait Fulcrum’s lightning marks one chime at a time | 168 / 178 |

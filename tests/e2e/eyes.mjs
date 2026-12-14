@@ -44,6 +44,32 @@ function probe() {
 
     game.heldHand = 'right';
     game.startGame();
+    if (game.stageIndex === 3) {
+      // Keep the ship in view. Toggle only the cue under test between
+      // renders so a hit flash or the cockpit can't count as the mark.
+      ship.pos.set(0, 0, 0);
+      ship.quat.identity();
+      ship.update(0, { trigger: false }, { firing: false, headLocal: game.headLocal });
+      const compare = (name, object) => {
+        if (!object.visible) throw Error(name + ' hidden');
+        object.visible = false;
+        baseline = draw().slice();
+        object.visible = true;
+        sample(name);
+      };
+      const step = () => {
+        game.scheduler.update(1 / 60);
+        for (const e of game.enemies) if (e.alive) e.update(1 / 60);
+        game.boss.update(1 / 60);
+        game.deflector.update(1 / 60);
+      };
+      for (let i = 0; i < 312; i++) step();
+      compare('hunter lock', game.enemies[0].mark);
+      if (!game.deflector.activate()) throw Error('Deflector unavailable');
+      for (let i = 0; i < 50; i++) step();
+      compare('stolen hunter', game.boss.wing.model);
+      return { w, h, eyes, rows, error: gl.getError() };
+    }
     // Let the first Drift Belt gate reach its rescue launch. Keep the
     // simulation still for all subsequent depth comparisons.
     game.scheduler.update(6.35);
@@ -112,6 +138,7 @@ function probe() {
 
 const server = await serve(4801);
 const browser = await launch();
+const forge = process.env.RIFT_STAGE === '4';
 try {
   for (const mode of ['ar', 'vr']) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 600 } });
@@ -119,7 +146,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await installQuest(page);
-    await page.goto(server.url + '?mute&seed=412&stage=5');
+    await page.goto(server.url + '?mute&seed=412&stage=' + (forge ? 4 : 5));
     await page.click('#btn-' + mode);
     await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting && window.__rift.game.headWorld.y > 1.55 &&
       window.__rift.renderer.xr.getCamera().cameras.length === 2);
@@ -129,12 +156,14 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(error, 0);
     assert.deepEqual(eyes, [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]]);
-    assert.deepEqual(rows.cleared, [0, 0]);
-    // The hull itself can be visible in one eye only. Losing the green
-    // cross and ring behind the wing used to leave under 10% in the other.
-    const pod = rows['rescue pod behind wing'];
-    assert.ok(Math.min(...pod) > Math.max(...pod) / 3, mode + ' asymmetric rescue signal ' + pod);
-    assert.ok(rows['left only'][0] > 0 && rows['left only'][1] === 0, 'detect a deliberate one-eye failure');
+    if (!forge) {
+      assert.deepEqual(rows.cleared, [0, 0]);
+      // The hull itself can be visible in one eye only. Losing the green
+      // cross and ring behind the wing used to leave under 10% in the other.
+      const pod = rows['rescue pod behind wing'];
+      assert.ok(Math.min(...pod) > Math.max(...pod) / 3, mode + ' asymmetric rescue signal ' + pod);
+      assert.ok(rows['left only'][0] > 0 && rows['left only'][1] === 0, 'detect a deliberate one-eye failure');
+    }
     for (const [name, [left, right]] of Object.entries(rows)) {
       if (name === 'left only' || name === 'cleared') continue;
       assert.ok(Math.min(left, right) >= 3, `${mode} ${name} visible pixels: L ${left} R ${right}`);

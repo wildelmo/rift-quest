@@ -141,6 +141,24 @@ try {
           Math.abs(room.virtualRoom.position.y) < 0.001;
       }, before), 'system reset preserves the grip and the calibrated floor during flight');
     }
+    if (process.env.RIFT_STAGE === '4') {
+      const other = hand === 'left' ? 'right' : 'left';
+      await page.evaluate(() => { window.__rift.game.options.speed = 4; });
+      await page.waitForFunction(() => {
+        const { game } = window.__rift;
+        if (!game.enemies.some(e => e.canHijack)) return false;
+        game.options.speed = 1;
+        return true;
+      });
+      await page.evaluate(other => window.quest.controllers[other].updateButtonValue('trigger', 1), other);
+      await page.waitForFunction(() => !!window.__rift.game.boss?.wing);
+      await page.evaluate(other => window.quest.controllers[other].updateButtonValue('trigger', 0), other);
+      await page.waitForFunction(() => window.__rift.game.boss.wing.mode === 'escort');
+      assert.ok(await page.evaluate(() => {
+        const { game } = window.__rift;
+        return game.boss.wing.model.parent === game.arena && game.deflector.cooldown > 0;
+      }));
+    }
     await press('trigger', 1);
     await page.waitForFunction(() => window.__rift.game.shots.live.length > 0);
     await press('trigger', 0);

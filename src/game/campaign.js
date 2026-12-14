@@ -44,7 +44,7 @@ export const CAMPAIGN = [
   ...frontier.map(w => ({
     mixes: ['wave', 'waveRise', 'wavePeak'], phases: [], ...w,
     battle: w.boss ? w.song + '-boss' : null,
-    createBoss: w.boss ? g => new Sentinel(g) : null,
+    createBoss: w.createBoss ?? (w.boss ? g => new Sentinel(g) : null),
     waves: w.waves.map(([name, script], i) => ({ id: i + 1, name, script })),
   })),
 ];

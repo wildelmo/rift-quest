@@ -21,9 +21,11 @@ const scenes = {
   ],
   4: [
     { name: 'Hot Pursuit', wave: 0, steps: 316, phase: 'dormant' },
+    { name: 'Wingman', wave: 0, steps: 397, phase: 'dormant', hijack: true },
     { name: 'Flashpoint', wave: 1, steps: 325, phase: 'dormant' },
     { name: 'Breach', wave: 2, steps: 325, phase: 'dormant' },
     { name: 'Anvil', wave: 3, steps: 735, phase: 'press' },
+    { name: 'Meltdown', wave: 3, phaseIndex: 1, steps: 664, phase: 'meltdown' },
   ],
   5: [
     { name: 'Life Signals', wave: 0, steps: 448, phase: 'transit' },
@@ -57,7 +59,7 @@ function init() {
   });
 }
 
-async function sample({ wave, steps }) {
+async function sample({ wave, steps, phaseIndex = 0, hijack = false }) {
   const { game, room, renderer } = window.__rift;
   const right = window.quest.controllers.right;
   const grip = room.arena.localToWorld(game.ship.pos.clone());
@@ -89,9 +91,19 @@ async function sample({ wave, steps }) {
         }
       } else {
         game.heldHand = 'right';
+        game.options.phase = phaseIndex;
         game.startGame(wave);
         game.ship.invuln = 0;
-        for (let i = 0; i < steps - 1; i++) window.tick(1 / 60, input);
+        for (let i = 0; i < steps - 1; i++) {
+          if (hijack && !game.boss.wing && game.enemies.some(e => e.canHijack)) game.deflector.activate();
+          window.tick(1 / 60, input);
+        }
+        if (hijack && game.boss.wing?.mode !== 'escort') {
+          clearTimeout(timeout);
+          game.update = () => {};
+          reject(Error('Wingman missed the capture'));
+          return;
+        }
         started = true;
       }
       info.reset();

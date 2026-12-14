@@ -1,4 +1,5 @@
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
+import { BoxGeometry, Mesh, MeshBasicMaterial } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp } from '../../engine/math.js';
 import { Enemy } from '../enemies.js';
 import { COLORS } from '../fx.js';
@@ -42,20 +43,17 @@ function chassis() {
   return model;
 }
 
-const rail = new BoxGeometry(0.029, 0.0036, 0.002);
+const reticle = mergeGeometries([0, 1, 2, 3].map(i =>
+  new BoxGeometry(0.029, 0.0036, 0.002).translate(0.059, 0, 0).rotateZ(i * Math.PI / 2)));
 const warning = new MeshBasicMaterial({ color: 0xff7639, toneMapped: false });
-function sight() {
-  const group = new Group();
-  for (const s of [-1, 1]) {
-    for (const angle of [0, Math.PI / 2]) {
-      const line = new Mesh(rail, warning);
-      line.position.set(0.059 * s * cos(angle), 0.059 * s * sin(angle), 0);
-      line.rotation.z = angle;
-      group.add(line);
-    }
-  }
-  group.visible = false;
-  return group;
+export function sight() {
+  const mark = new Mesh(reticle, warning);
+  mark.visible = false;
+  return mark;
+}
+
+export function deflectKey(g) {
+  return g.options?.xr ? 'OTHER TRIGGER' : g.options?.touch ? 'DEFLECT' : 'SHIFT';
 }
 
 // The flank is chosen from the pilot's position. At the chime even a fast
@@ -72,6 +70,10 @@ export class Hunter extends Enemy {
     this.run(this.hunt(side));
   }
 
+  get canHijack() {
+    return this.alive && (this.action === 'lock' || this.action === 'stunned' || this.action === 'rush');
+  }
+
   damage(amount, point) {
     if (this.action === 'lock') {
       this.charge -= amount;
@@ -81,7 +83,8 @@ export class Hunter extends Enemy {
         this.game.sfx.play('armorBreak', this.game.worldPos(this.pos));
         this.game.fx.ring(this.pos, 0.24, COLORS.green, 0.42);
         this.game.addScore(1200, this.pos);
-        this.game.hud.showHint('RUSH BROKEN  +1,200', 1);
+        const steal = !this.game.boss?.wing && this.game.deflector?.ready;
+        this.game.hud.showHint(steal ? 'STUNNED  ·  ' + deflectKey(this.game) + ' TO HIJACK' : 'RUSH BROKEN  +1,200', 1);
       }
     }
     const weak = this.action === 'stunned' || this.action === 'recover';
@@ -128,6 +131,9 @@ export class Hunter extends Enemy {
       this.mark.position.z = Math.min(-0.085, target.z - 0.06);
       this.mark.visible = true;
       signal(g, this.pos, 0.94);
+      if (!g.boss?.wing && g.deflector?.ready) {
+        g.hud.showHint('LOCKED  ·  TAP ' + deflectKey(g) + ' TO HIJACK', 1.35);
+      }
       yield 0.94;
       if (this.action !== 'stunned') {
         this.action = 'rush';
