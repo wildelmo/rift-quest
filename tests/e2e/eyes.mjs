@@ -77,7 +77,7 @@ function probe() {
     baseline = draw().slice();
     // Sightline from (0, .27, .4) through a wing. On the original build the
     // left eye lost the whole weapon capsule at x = .04, including its tag.
-    for (const type of ['P', 'S', 'B', 'O', 'rail', 'swarm', 'classic']) {
+    for (const type of ['P', 'S', 'B', 'O', 'rail', 'swarm', 'classic', 'swarm+', 'rail+', 'classic+', 'drone+']) {
       if (type !== 'P') game.spawnPickup(type, new THREE.Vector3());
       const pickup = type === 'P' ? weapon : game.pickups.at(-1);
       pickup.group.visible = true;

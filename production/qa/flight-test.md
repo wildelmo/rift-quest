@@ -22,9 +22,13 @@ In [Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5), fly your ship t
 
 ![A rescue craft marked in green between moving rows of incoming shots](drift-flight.webp)
 
+## During combat
+
+Try taking **Swarm** early in the first wave. Aim at the closest target. The twins and drones fire straight while the seekers split. The next **Swarm+** increases the salvo to five for 15 seconds. Leave a drop alone to keep your current augment.
+
 ## Between waves
 
-At power 3 or above, move the ship onto a labeled gun and hold it there briefly. Try **Rail** for piercing shots, **Swarm** for guided volleys, or **Classic** to restore the original guns. Skip both to keep your current gun. Once you have an alternate gun, the offers continue even if you lose a power level.
+At power 3 or above, move the ship onto a labeled gun and hold it there briefly. Try **Rail** for piercing shots, **Swarm** for guided volleys, or **Classic** for spread fire. Skip both to keep your current gun. Once you have an alternate gun, the offers continue even if you lose a power level.
 
 ## Verification
 

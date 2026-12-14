@@ -6,7 +6,7 @@ import { Game } from '../src/game/game.js';
 import { Ship, PlayerShots, SHIP } from '../src/game/player.js';
 import { GuardWing, choicesFor, MODS } from '../src/game/mods.js';
 import { EnemyBullets } from '../src/game/bullets.js';
-import { MAX_BOMBS, spawnFormation } from '../src/game/enemies.js';
+import { MAX_BOMBS, spawnFormation, CombatDrops, BOOST_SECONDS } from '../src/game/enemies.js';
 import { Scheduler } from '../src/engine/coroutines.js';
 
 const noop = () => {};
@@ -210,5 +210,49 @@ test('Swarm hits a close target down the sight before seekers turn, even with an
       for (const s of shots.live) if (s.kind === 'bolt') resolveHullHits(s, g.targets);
     }
     assert.equal(direct.hits, 2);
+  }
+});
+
+test('combat rewards alternate new equipment and a matching boost at every power level', () => {
+  for (const equipped of ['swarm', 'rail', 'classic']) {
+    const deck = new CombatDrops();
+    const first = deck.nextType(equipped);
+    assert.notEqual(first, equipped);
+    assert.equal(deck.nextType(first), first + '+');
+    assert.notEqual(deck.nextType(first), first);
+    assert.equal(deck.nextType(first), 'drone+');
+    const choices = new Set(Array.from({ length: 8 }, () => deck.nextType(equipped)));
+    assert.equal(choices.size, 4);
+    assert.ok(!choices.has(equipped));
+  }
+});
+
+test('each boost adds shots or empowers drones, expires and leaves the twin guns intact', () => {
+  for (const weapon of ['rail', 'swarm', 'classic']) {
+    const g = rig(), { ship, shots } = g;
+    g.hud.popup = noop;
+    ship.equip(weapon);
+    ship.level = 4;
+    const collect = type => g.onPickup({ type, pos: new THREE.Vector3() });
+    collect(weapon + '+');
+    collect('drone+');
+    assert.equal(ship.optionCount, 1);
+    const check = boosted => {
+      shots.clear();
+      ship.augmentTimer = 0;
+      ship._volley({});
+      const [left, right] = shots.live;
+      assert.equal(left.vx, 0);
+      assert.equal(right.vx, 0);
+      assert.equal(shots.live.at(-1).dmg, boosted ? 1.35 : 0.75);
+      const counts = { swarm: [3, 5], rail: [1, 3], classic: [6, 8] };
+      assert.equal(shots.live.length - 3, counts[weapon][+boosted]);
+    };
+    check(true);
+    ship.update(BOOST_SECONDS + 0.01, { trigger: false }, { firing: true });
+    check(false);
+    collect(weapon + '+');
+    ship.equip(weapon === 'rail' ? 'swarm' : 'rail');
+    assert.equal(ship.weaponBoost, 0);
   }
 });

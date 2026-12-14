@@ -12,12 +12,25 @@ try {
     g.update = (dt, input) => {
       if (window.ready) return;
       tick(dt, input);
-      window.ready = g.pickups.some(p => p.offer && p.t >= 1.22);
+      const drop = g.pickups.find(p => p.offer?.combat && p.alive && p.t >= 1.05);
+      if (drop && !window.combat) {
+        window.combat = [];
+        // Confirm the first enemy reward changes the current gun in flight.
+        g.ship.pos.copy(drop.lane);
+        for (let i = 0; i < 12 && drop.alive; i++) drop.update(1 / 60);
+        window.combat.push(g.ship.weapon, drop.alive, g.waveIndex);
+      } else if (drop && window.combat?.length === 3) {
+        g.ship.pos.copy(drop.lane);
+        for (let i = 0; i < 12 && drop.alive; i++) drop.update(1 / 60);
+        window.combat.push(drop.type, g.ship.weaponBoost > 0);
+      }
+      window.ready = g.pickups.some(p => p.offer && !p.offer.combat && p.t >= 1.22);
     };
   });
   await page.click('#btn-desktop');
   await page.waitForFunction(() => window.ready, null, { timeout: 90000 });
   if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE + '/swap-flight.png' });
+  assert.deepEqual(await page.evaluate(() => window.combat), ['swarm', false, 0, 'swarm+', true]);
   const result = await page.evaluate(() => {
     const g = window.__rift.game;
     const outcomes = [];
@@ -56,7 +69,7 @@ try {
   });
   assert.deepEqual(errors, []);
   assert.deepEqual(result, [
-    ['rail', 'swarm'], 'rail', ['swarm', 'classic'], 'rail', ['swarm', 'classic'], 'swarm',
+    ['rail', 'classic'], 'rail', ['swarm', 'classic'], 'rail', ['swarm', 'classic'], 'swarm',
     'swarm', 'rail', 'swarm', ['rail', 'classic'], 'classic',
   ]);
   console.log('Weapon choices, skip, stage carry, continue, restart and return to Classic OK');

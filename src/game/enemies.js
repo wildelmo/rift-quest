@@ -751,11 +751,19 @@ export class Swarm {
 export const WEAPONS = {
   rail: { color: 0xffa138, name: 'RAIL', tag: 'RAIL', css: '#ffbf64', detail: 'piercing precision shots' },
   swarm: { color: 0x9962ff, name: 'SWARM', tag: 'SWARM', css: '#cc9fff', detail: 'seeking volleys' },
-  classic: { color: 0x42edec, name: 'CLASSIC', tag: 'CLASSIC', css: '#80fffb', detail: 'rapid fire and spread' },
+  classic: { color: 0x42edec, name: 'CLASSIC', tag: 'CLASSIC', css: '#80fffb', detail: 'spread and seekers' },
+};
+
+export const BOOST_SECONDS = 15;
+export const BOOSTS = {
+  'swarm+': { color: 0xcc86ff, name: 'SWARM+', tag: 'SWARM+', css: '#e5b1ff', detail: 'five seekers per launch' },
+  'rail+': { color: 0xffcc54, name: 'RAIL+', tag: 'RAIL+', css: '#ffca55', detail: 'three piercing rails' },
+  'classic+': { color: 0x42edec, name: 'SPREAD+', tag: 'SPREAD+', css: '#80fffb', detail: 'six-way fan and seekers' },
+  'drone+': { color: 0x5eff8f, name: 'DRONE+', tag: 'DRONE+', css: '#71ff95', detail: 'powered drone fire' },
 };
 
 export const CAPSULES = {
-  ...WEAPONS,
+  ...WEAPONS, ...BOOSTS,
   P: { color: 0xff5a1f, name: 'WEAPON UP', tag: 'WEAPON', css: '#ff8a4a' },
   O: { color: 0xffb02e, name: 'OPTION DRONE', tag: 'DRONE', css: '#ffc85a' },
   S: { color: 0x2fd6ff, name: 'SHIELD', tag: 'SHIELD', css: '#6ae6ff' },
@@ -836,11 +844,11 @@ export class Pickup {
       if (!aligned) this.armed = true;
       this.dwell = ship.active && this.armed && aligned && this.t > 1.1 ? this.dwell + dt : 0;
       this.model.scale.setScalar(1.17 + this.dwell * 2);
-      if (!offer.taken && this.dwell >= 0.16) {
+      if (!offer.taken && this.dwell >= (offer.combat ? 0.07 : 0.16)) {
         offer.taken = true;
         this.game.onPickup(this);
       }
-      if (offer.taken || this.t >= 5.2) {
+      if (offer.taken || this.t >= (offer.combat ? 6.5 : 5.2)) {
         this.alive = false;
         this.game.arena.remove(this.group);
       }
@@ -874,20 +882,56 @@ export class Pickup {
   }
 }
 
+function placeOffer(g, offer, type, x, y) {
+  const pickup = new Pickup(g, type, offer.start);
+  pickup.offer = offer;
+  pickup.dwell = 0;
+  pickup.lane = new THREE.Vector3(x, y, -0.063);
+  pickup.label.scale.multiplyScalar(1.5);
+  pickup.label.position.y = 0.051;
+  g.pickups.push(pickup);
+}
+
 export function offerWeapons(g, start) {
   const offer = { start: start.clone(), taken: false };
   const choices = Object.keys(WEAPONS).filter(key => key !== g.ship.weapon);
-  choices.forEach((weapon, i) => {
-    const pickup = new Pickup(g, weapon, start);
-    pickup.offer = offer;
-    pickup.dwell = 0;
-    pickup.lane = new THREE.Vector3(i ? 0.194 : -0.194, 0.065, -0.063);
-    pickup.label.scale.multiplyScalar(1.5);
-    pickup.label.position.y = 0.051;
-    g.pickups.push(pickup);
-  });
+  choices.forEach((weapon, i) => placeOffer(g, offer, weapon, i ? 0.194 : -0.194, 0.065));
   g.sfx.play('drop', g.worldPos(start), { vol: 0.75 });
   return offer;
+}
+
+// One optional drop at a time. Rotate through the guns the pilot isn't
+// using, interleaved with boosts for the active gun and the trailing drones.
+const rotation = ['swarm', 'rail', 'classic'];
+export class CombatDrops {
+  constructor() {
+    this.ready = 4;
+    this.step = 0;
+    this.nextGun = 0;
+  }
+
+  nextType(weapon) {
+    const turn = this.step++ % 4;
+    if (turn === 1) return weapon + '+';
+    if (turn === 3) return 'drone+';
+    let next;
+    do next = rotation[this.nextGun++ % rotation.length]; while (next === weapon);
+    return next;
+  }
+
+  reward(g, pos) {
+    if (g.ship.time < this.ready || !g.ship.active || g.state !== 'playing') return;
+    if (g.pickups.some(p => p.alive && p.offer)) return;
+    this.ready = g.ship.time + 10;
+    const type = this.nextType(g.ship.weapon);
+    const offer = { start: pos.clone(), taken: false, combat: true };
+    // Land away from the current hand. Ignore depth so the same catch
+    // works seated, standing or using a pointer.
+    const side = g.ship.pos.x > 0 ? -1 : 1;
+    placeOffer(g, offer, type, side * 0.168, clamp(pos.y, -0.096, 0.155));
+    g.sfx.play('drop', g.worldPos(pos), { vol: 0.73 });
+    g._hintOnce('combat-drops', 'FLY INTO A LABELED DROP TO EQUIP IT', 2.8);
+  }
 }
 
 /** Choose the capsule type the player most needs. */

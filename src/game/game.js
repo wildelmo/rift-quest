@@ -6,7 +6,7 @@ import { chainMultiplier, clamp, rand } from '../engine/math.js';
 import { Fx, COLORS } from './fx.js';
 import { EnemyBullets, Lasers } from './bullets.js';
 import { Ship, PlayerShots, SHIP } from './player.js';
-import { Swarm, Pickup, chooseCapsule, offerWeapons, WEAPONS, CAPSULES, MAX_BOMBS } from './enemies.js';
+import { Swarm, Pickup, chooseCapsule, offerWeapons, WEAPONS, CombatDrops, BOOSTS, BOOST_SECONDS, CAPSULES, MAX_BOMBS } from './enemies.js';
 import { CAMPAIGN } from './campaign.js';
 import { deflectDrill } from './drill.js';
 import { Deflector } from './deflector.js';
@@ -224,6 +224,7 @@ export class Game {
   startGame(fromWave = 0, continuing = false) {
     this._resetWorld();
     this.runBest = this.hiScore;
+    this.combatDrops = new CombatDrops();
     this.formationsCleared = 0;
     this.grazes = 0;
     this.maxChain = 0;
@@ -333,6 +334,8 @@ export class Game {
   }
 
   endWave(w) {
+    // Retire the single in-flight offer before launching the paired choice.
+    for (const p of this.pickups) if (p.offer?.combat) p.offer.taken = true;
     const bonus = this.waveHit ? 5000 * w.id : 20000 * w.id;
     this.addScore(bonus, null);
     if (!this.waveHit) this.stats.noMissWaves++;
@@ -587,11 +590,15 @@ export class Game {
       this.haptic(heavy ? 0.28 : 0.16, heavy ? 32 : 17);
       this.nextContact = this.time + 0.105;
     }
-    if (e.kind === 'pod' || e.kind === 'emitter' || e.kind === 'core') this.addScore(Math.round(dmg * 10));
+    if (e.kind === 'pod' || e.kind === 'emitter' || e.kind === 'core') {
+      this.addScore(Math.round(dmg * 10));
+      if (e.hp > 0) this.combatDrops.reward(this, e.pos);
+    }
   }
 
   onEnemyKilled(e) {
     this.stats.kills++;
+    this.combatDrops.reward(this, e.pos);
     this.chain++;
     this.chainTimer = 1.4;
     this.maxChain = Math.max(this.maxChain, this.chain);
@@ -632,6 +639,12 @@ export class Game {
     if (Object.hasOwn(WEAPONS, p.type)) {
       ship.equip(p.type);
       what = WEAPONS[p.type].detail;
+    } else if (Object.hasOwn(BOOSTS, p.type)) {
+      if (p.type === 'drone+') {
+        ship.addOption();
+        ship.droneBoost = BOOST_SECONDS;
+      } else ship.weaponBoost = BOOST_SECONDS;
+      what = BOOSTS[p.type].detail + '  ·  ' + BOOST_SECONDS + 's';
     } else if (p.type === 'P') {
       ok = ship.addLevel();
       title = ['', 'TWIN BLASTER', 'SPREAD SHOT', 'HOMING SEEKERS', 'MAX POWER'][ship.level];

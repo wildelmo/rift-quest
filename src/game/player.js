@@ -20,7 +20,7 @@ export const SHIP = {
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _spreadDir = new THREE.Vector3();
-const SPREAD = [0.19, -0.19, 0.38, -0.38];
+const SPREAD = [0.19, -0.19, 0.38, -0.38, 0.093, -0.093];
 const MAX_POWER = [0.42, 1, 0.81];
 const EXHAUST = [0.47, 0.78, 0.95];
 
@@ -420,12 +420,12 @@ export class Ship {
   equip(weapon) {
     this.weapon = weapon;
     this.aimMat.uniforms.uSight.value.fromArray(SIGHT[weapon]);
-    this.augmentTimer = 0;
+    this.augmentTimer = this.weaponBoost = 0;
   }
 
   reset() {
     this.equip('classic');
-    this.fireTimer = this.volleys = 0;
+    this.fireTimer = this.volleys = this.droneBoost = 0;
     this.level = 1;
     this.optionCount = 0;
     this.shield = false;
@@ -515,6 +515,8 @@ export class Ship {
     }
     this.group.visible = true;
     this._recordHistory();
+    this.weaponBoost = Math.max(0, this.weaponBoost - dt);
+    this.droneBoost = Math.max(0, this.droneBoost - dt);
 
     // ----- hold the trigger to fire a continuous stream
     const firing = ctx.firing && this.held && input.trigger;
@@ -619,16 +621,16 @@ export class Ship {
     }
     if (this.augmentTimer <= 0) {
       if (this.weapon === 'classic') {
-        if (L >= 3) this._missiles();
+        if (L >= 3 || this.weaponBoost) this._missiles();
         this.augmentTimer += 0.42;
       } else {
         this._augment(ctx, dir);
         this.augmentTimer += 1 / 3;
       }
     }
-    if (this.weapon === 'classic' && L >= 2) {
+    if (this.weapon === 'classic' && (L >= 2 || this.weaponBoost)) {
       const up = _v2.set(0, 1, 0).applyQuaternion(this.quat);
-      for (let i = 0; i < (max ? 4 : 2); i++) {
+      for (let i = 0; i < (this.weaponBoost ? 6 : max ? 4 : 2); i++) {
         const d = _spreadDir.copy(dir).applyAxisAngle(up, SPREAD[i]);
         this._bolt(0, -0.004, -0.06, d, 0.75, 0.0055, COLORS.blue, 0.04);
       }
@@ -637,7 +639,7 @@ export class Ship {
     for (let i = 0; i < this.optionCount; i++) {
       const p = this.optionPos(i, _v);
       const od = ctx.aimAssist ? ctx.aimAssist(p, fwd) : fwd;
-      this.shots.spawn({ x: p.x, y: p.y, z: p.z, vx: od.x * SHIP.boltSpeed, vy: od.y * SHIP.boltSpeed, vz: od.z * SHIP.boltSpeed, dmg: 0.75, size: 0.0058, length: 0.042, color: COLORS.amber });
+      this.shots.spawn({ x: p.x, y: p.y, z: p.z, vx: od.x * SHIP.boltSpeed, vy: od.y * SHIP.boltSpeed, vz: od.z * SHIP.boltSpeed, dmg: this.droneBoost ? 1.35 : 0.75, size: 0.0058, length: 0.042, color: this.droneBoost ? COLORS.green : COLORS.amber });
       this.fx.spawn({ x: p.x, y: p.y, z: p.z, life: 0.034, size: 0.017, size1: 0.004, color: COLORS.white, color1: COLORS.amber, shape: SHAPE.STAR, additive: 0.78, rot: Math.random() * 3 });
     }
     // muzzle flashes at both cannons + a light recoil tick in the hand
@@ -660,16 +662,23 @@ export class Ship {
     const nose = this.nosePoint(_v);
     if (rail) {
       this._bolt(0, 0, -0.068, dir, 7.2 * power, 0.008, RAIL, 0.137, true, SHAPE.LANCE);
+      if (this.weaponBoost) {
+        for (const side of [-1, 1]) {
+          this._bolt(0.052 * side, 0, -0.04, dir, 2.8 * power, 0.006, RAIL, 0.091, true, SHAPE.LANCE);
+        }
+      }
       this.sfx.play('lance', null, { vol: 0.5, rate: 0.78 });
       ctx.haptic?.(0.22, 22);
     } else {
-      for (let i = -1; i <= 1; i++) {
-        const d = _v2.set(0.91 * i, i ? 0.28 : 0, -1.12).applyQuaternion(this.quat);
+      const width = this.weaponBoost ? 2 : 1;
+      for (let i = -width; i <= width; i++) {
+        const outer = Math.abs(i) === 2;
+        const d = _v2.set(outer ? 0.21 * i : 0.91 * i, outer ? -0.49 : i ? 0.28 : 0, -1.12).applyQuaternion(this.quat);
         this.shots.spawn({ x: nose.x, y: nose.y, z: nose.z, vx: d.x, vy: d.y, vz: d.z,
           kind: 'missile', life: 2.1, dmg: 2.4 * power, size: 0.0062, length: 0.043, color: SWARM, pierce: ctx.pierce });
       }
     }
-    this.fx.ring(nose, rail ? 0.04 : 0.055, rail ? RAIL : SWARM, 0.14);
+    this.fx.ring(this.nosePoint(_v), rail ? 0.04 : 0.055, rail ? RAIL : SWARM, 0.14);
   }
 
   // Start in six distinct directions before the seekers acquire targets.

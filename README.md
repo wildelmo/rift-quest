@@ -118,11 +118,15 @@ detail. Your choices stay on this device.
   - **O** adds an *Option* drone that follows your hand's path, up to three.
   - **S** gives you a shield.
   - **B** gives you an extra bomb.
-- **Weapon augments.** At power 3 and above, hover your ship briefly over one of two labeled guns
-  between waves. Stay in the middle to keep your gun. **Rail** pierces a line of enemies in one
+- **Weapon augments.** Fly into a labeled drop during combat to change your secondary fire.
+  Kills and boss hits can earn one every 10 seconds, even at power 1. Leave it alone to keep your gun.
+  At power 3 and above, you also get two choices between waves. **Rail** pierces a line of enemies in one
   shot. **Swarm** adds guided volleys that fan out and track separate targets. **Classic**
   adds spread and seekers. Your twin forward guns and drones keep firing with every augment.
-  A lost ship costs a power level and keeps your weapon. You can switch back at the next break.
+  A lost ship costs a power level and keeps your weapon.
+- **Boosts** last 15 seconds. **SWARM+** fires five seekers, **RAIL+** fires three piercing
+  shots, and **SPREAD+** fires six angled shots and seekers. Switching guns ends the current
+  weapon boost. **DRONE+** adds a drone if there's room and boosts all drones even at the cap.
 - **Hazards.** Pivot mines warp in right next to your ship, blink while arming, then sweep
   rotating lasers around their pivot before bursting into a ring of bullets. Shoot them first
   to disarm them. Hornets flare a warning and then dive straight at you, and wraiths hop
