@@ -118,10 +118,10 @@ detail. Your choices stay on this device.
   - **O** adds an *Option* drone that follows your hand's path, up to three.
   - **S** gives you a shield.
   - **B** gives you an extra bomb.
-- **Weapon swaps.** At power 3 and above, hover your ship briefly over one of two labeled guns
+- **Weapon augments.** At power 3 and above, hover your ship briefly over one of two labeled guns
   between waves. Stay in the middle to keep your gun. **Rail** pierces a line of enemies in one
-  shot. **Swarm** launches guided volleys that fan out and track separate targets. **Classic**
-  restores rapid fire, spread and seekers. Your drones follow the new firing pattern.
+  shot. **Swarm** adds guided volleys that fan out and track separate targets. **Classic**
+  adds spread and seekers. Your twin forward guns and drones keep firing with every augment.
   A lost ship costs a power level and keeps your weapon. You can switch back at the next break.
 - **Hazards.** Pivot mines warp in right next to your ship, blink while arming, then sweep
   rotating lasers around their pivot before bursting into a ring of bullets. Shoot them first

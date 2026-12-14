@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { resolveHullHits, testHull } from '../src/game/contact.js';
 import { Game } from '../src/game/game.js';
-import { Ship, PlayerShots } from '../src/game/player.js';
+import { Ship, PlayerShots, SHIP } from '../src/game/player.js';
 import { GuardWing, choicesFor, MODS } from '../src/game/mods.js';
 import { EnemyBullets } from '../src/game/bullets.js';
 import { MAX_BOMBS, spawnFormation } from '../src/game/enemies.js';
@@ -151,7 +152,7 @@ test('a wave timeout cancels delayed formation members, attack scripts and beams
   assert.ok(!g.enemies.some(e => e.alive));
 });
 
-test('Rail and Swarm replace the entire firing pattern including options and the seeker timer', () => {
+test('every augment retains twin guns and options at full cadence without stacking secondary volleys', () => {
   for (const weapon of ['classic', 'rail', 'swarm']) {
     const { ship, shots } = rig();
     ship.level = 4;
@@ -159,14 +160,15 @@ test('Rail and Swarm replace the entire firing pattern including options and the
     ship.equip(weapon);
     for (let i = 0; i < 59; i++) ship.update(1 / 60, { trigger: true }, { firing: true });
     const missiles = shots.live.filter(s => s.kind === 'missile');
+    const straight = shots.live.filter(s => s.kind === 'bolt' && !s.pierce && s.vx === 0 && s.vy === 0);
+    assert.equal(straight.length, 12 * 5);
+    assert.equal(ship.volleys, 12);
     if (weapon === 'rail') {
-      assert.equal(shots.live.length, 16);
+      assert.equal(shots.live.filter(s => s.pierce).length, 3);
       assert.equal(missiles.length, 0);
-      assert.ok(shots.live.every(s => s.pierce));
     } else if (weapon === 'swarm') {
-      assert.equal(shots.live.length, 24);
-      assert.equal(missiles.length, shots.live.length);
-      assert.ok(new Set(missiles.map(s => s.vx)).size > 3);
+      assert.equal(missiles.length, 9);
+      assert.equal(new Set(missiles.map(s => s.vx)).size, 3);
     } else {
       assert.equal(shots.live.length, 12 * 9 + 6);
       assert.equal(missiles.length, 6);
@@ -187,7 +189,26 @@ test('quick taps cannot bypass Rail cooldown and campaign upgrades still apply',
   for (let i = 0; i < 118; i++) {
     ship.update(1 / 60, { trigger: i % 2 === 0 }, { firing: true, lance: true, prism: true });
   }
-  assert.equal(ship.volleys, 8);
-  assert.equal(shots.live.length, 8 * 3 + 1);
+  const rail = shots.live.filter(s => s.pierce && s.dmg !== 4.5);
+  assert.equal(rail.length, 6);
+  assert.equal(shots.live.length, ship.volleys * 4 + Math.floor(ship.volleys / 6) + rail.length);
   assert.ok(shots.live.every(s => Number.isFinite(s.vx + s.vz + s.vy)));
+});
+
+
+test('Swarm hits a close target down the sight before seekers turn, even with another target off-axis', () => {
+  for (const distance of [0.17, 0.65, 1.25]) {
+    const g = rig(), { ship, shots } = g;
+    ship.equip('swarm');
+    ship.quat.setFromEuler(new THREE.Euler(0.2, 0.36, -0.45));
+    const direct = { alive: true, radius: 0.018, testShot(s) { return testHull(s, this); },
+      pos: new THREE.Vector3(0, 0, -distance).applyQuaternion(ship.quat), damage(d) { this.hits += d; }, hits: 0 };
+    g.targets = [direct, { ...direct, pos: direct.pos.clone().addScalar(0.13) }];
+    ship.update(1 / 90, { trigger: true }, { firing: true, aimAssist: g.aimAssist.bind(g) });
+    for (let i = 0; i < Math.ceil(distance * 90 / SHIP.boltSpeed); i++) {
+      shots.update(1 / 90, g.fx, g.findMissileTarget.bind(g));
+      for (const s of shots.live) if (s.kind === 'bolt') resolveHullHits(s, g.targets);
+    }
+    assert.equal(direct.hits, 2);
+  }
 });

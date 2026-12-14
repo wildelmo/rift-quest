@@ -420,11 +420,12 @@ export class Ship {
   equip(weapon) {
     this.weapon = weapon;
     this.aimMat.uniforms.uSight.value.fromArray(SIGHT[weapon]);
-    this.fireTimer = this.missileTimer = this.volleys = 0;
+    this.augmentTimer = 0;
   }
 
   reset() {
     this.equip('classic');
+    this.fireTimer = this.volleys = 0;
     this.level = 1;
     this.optionCount = 0;
     this.shield = false;
@@ -518,23 +519,18 @@ export class Ship {
     // ----- hold the trigger to fire a continuous stream
     const firing = ctx.firing && this.held && input.trigger;
     this.firingNow = firing;
+    // Releasing the trigger can ready the twins, never bypass the secondary cooldown.
+    const tempo = ctx.overdrive ? 1.25 : 1;
+    this.augmentTimer -= dt * (this.weapon === 'classic' ? 1 : tempo);
     if (firing) {
       this.fireTimer -= dt;
       while (this.fireTimer <= 0) {
-        const rate = this.weapon === 'classic' ? SHIP.fireRate : 4;
-        this.fireTimer += 1 / (rate * (ctx.overdrive ? 1.25 : 1));
+        this.fireTimer += 1 / (SHIP.fireRate * tempo);
         this._volley(ctx);
       }
-      if (this.level >= 3 && this.weapon === 'classic') {
-        this.missileTimer -= dt;
-        if (this.missileTimer <= 0) {
-          this.missileTimer = 0.42;
-          this._missiles();
-        }
-      }
     } else {
-      // A tap cannot skip the recovery time of a heavy shot.
-      this.fireTimer = this.weapon === 'classic' ? 0 : Math.max(0, this.fireTimer - dt);
+      this.fireTimer = 0;
+      this.augmentTimer = Math.max(0, this.augmentTimer);
     }
 
     // ----- options follow the ship's path (Gradius multiples)
@@ -606,10 +602,8 @@ export class Ship {
     const dmg = max ? 1.4 : 1;
     const size = max ? 0.0085 : 0.0065;
     const col = max ? MAX_POWER : COLORS.cyan;
-    if (this.weapon === 'classic') {
-      this._bolt(0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
-      this._bolt(-0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
-    } else this._alternate(ctx, dir);
+    this._bolt(0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
+    this._bolt(-0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
     this.volleys++;
     if (ctx.lance && this.volleys % 6 === 0) {
       this._bolt(0, 0, -0.062, dir, 4.5, 0.0105, COLORS.green, 0.15, true, SHAPE.LANCE);
@@ -623,8 +617,16 @@ export class Ship {
         this._bolt(-0.018 * side, -0.004, -0.055, d, 0.8, 0.005, COLORS.amber, 0.058);
       }
     }
-    if (this.weapon !== 'classic') return;
-    if (L >= 2) {
+    if (this.augmentTimer <= 0) {
+      if (this.weapon === 'classic') {
+        if (L >= 3) this._missiles();
+        this.augmentTimer += 0.42;
+      } else {
+        this._augment(ctx, dir);
+        this.augmentTimer += 1 / 3;
+      }
+    }
+    if (this.weapon === 'classic' && L >= 2) {
       const up = _v2.set(0, 1, 0).applyQuaternion(this.quat);
       for (let i = 0; i < (max ? 4 : 2); i++) {
         const d = _spreadDir.copy(dir).applyAxisAngle(up, SPREAD[i]);
@@ -650,35 +652,24 @@ export class Ship {
     if (this.volleys % 2 === 1) ctx.haptic?.(0.09, 9);
   }
 
-  // Both kits replace the regular main guns, option fire and seeker timer.
-  // Tiers survive a swap. Losing a ship reduces output without switching guns.
-  _alternate(ctx, dir) {
+  // Rail concentrates the secondary damage in one piercing shot. Swarm
+  // splits it between the centre line and two independently guided flanks.
+  _augment(ctx, dir) {
     const rail = this.weapon === 'rail';
-    const color = rail ? RAIL : SWARM;
-    const power = [0, 0.43, 0.63, 0.84, 1][this.level];
+    const power = 0.4 + this.level * 0.15;
     const nose = this.nosePoint(_v);
     if (rail) {
-      this._bolt(0, 0, -0.068, dir, 15 * power, 0.008, color, 0.137, true, SHAPE.LANCE);
+      this._bolt(0, 0, -0.068, dir, 7.2 * power, 0.008, RAIL, 0.137, true, SHAPE.LANCE);
+      this.sfx.play('lance', null, { vol: 0.5, rate: 0.78 });
+      ctx.haptic?.(0.22, 22);
     } else {
-      // Split into three paths before guidance takes over. Side paths can
-      // acquire flanking targets even when the centre path is lined up.
       for (let i = -1; i <= 1; i++) {
-        const d = _v2.set(0.91 * i, i ? 0.28 : -0.46, -1.12).applyQuaternion(this.quat);
+        const d = _v2.set(0.91 * i, i ? 0.28 : 0, -1.12).applyQuaternion(this.quat);
         this.shots.spawn({ x: nose.x, y: nose.y, z: nose.z, vx: d.x, vy: d.y, vz: d.z,
-          kind: 'missile', life: 2.1, dmg: 4.35 * power, size: 0.0062, length: 0.043, color, pierce: ctx.pierce });
+          kind: 'missile', life: 2.1, dmg: 2.4 * power, size: 0.0062, length: 0.043, color: SWARM, pierce: ctx.pierce });
       }
     }
-    this.fx.ring(nose, rail ? 0.04 : 0.055, color, 0.14);
-    for (let i = 0; i < this.optionCount; i++) {
-      const p = this.optionPos(i, _v);
-      const d = rail ? dir : _v2.set((i % 2 ? 1 : -1) * 0.44, -0.24, -1).applyQuaternion(this.quat);
-      const speed = rail ? SHIP.boltSpeed : 1.27;
-      this.shots.spawn({ x: p.x, y: p.y, z: p.z, vx: d.x * speed, vy: d.y * speed, vz: d.z * speed,
-        kind: rail ? 'bolt' : 'missile', pierce: rail || ctx.pierce, dmg: 1.55 * power,
-        size: 0.005, length: rail ? 0.081 : 0.032, color });
-    }
-    this.sfx.play(rail ? 'lance' : 'shot', null, { vol: rail ? 0.62 : 0.46, rate: rail ? 0.78 : 1.43 });
-    ctx.haptic?.(rail ? 0.29 : 0.13, rail ? 28 : 17);
+    this.fx.ring(nose, rail ? 0.04 : 0.055, rail ? RAIL : SWARM, 0.14);
   }
 
   // Start in six distinct directions before the seekers acquire targets.
