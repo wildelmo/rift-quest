@@ -2,8 +2,8 @@ export const RATE = 24000;
 export const STEMS = ['pad', 'arp', 'bass', 'drums', 'percussion', 'lead', 'answer'];
 
 // "Signal Return". Times and lengths are sixteenth notes in 4/4, pitches are MIDI.
-// Each bar has a bass note, four inner voices, a lead and a glassy answer. The
-// opening A–D–F–E call is also the signal you hear on pickups and at stage clear.
+// Each bar sketches a bass note, four inner voices, a lead and an answer.
+// The arrangement draws longer phrases from the outer accents of the sketch.
 export const STAGE = {
   bpm: 136,
   bars: [

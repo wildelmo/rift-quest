@@ -152,9 +152,11 @@ renders each fighter with one hull and one glow mesh. Broken wings share a small
 instance batch per fighter class. The launcher uses original key art in `public/kestrel.webp` and `public/rift.webp`. Space Grotesk and Orbitron
 are bundled locally. See [third-party notices](public/THIRD-PARTY-NOTICES.txt).
 
-The score trades a four-note call between lead synth and bells in **Signal Return**
-and transforms it for **The Gyre**. The tempo rises from 136 to 150 BPM, then to
-160 for **Solar Wake** and 176 for **The Helix**. A worker renders seven
+The score uses low strings, breathy brass, felt piano and resonant percussion.
+[Listen to a 36-second sampler](https://raw.githubusercontent.com/wildelmo/rift-quest/main/production/qa/flight-mix.mp3)
+of Glass Tide, Ember Forge and Drift Belt. Each excerpt lasts 12 seconds.
+Run `node tools/score-preview.mjs` with FFmpeg installed to recreate the sampler.
+A worker renders seven
 synchronized stems per track and swaps banks at the stage transition. Wave changes and boss transitions mix them live. Effects use spatial
 equal-power panning, finite echo taps and a shared output limiter. A separate worker
 renders 23 variations across 11 combat cues and reuses the buffers during play.
@@ -168,9 +170,9 @@ changes the light on the portals, wall panels and flight deck.
 
 | Stage | Objective | Music BPM, flight / boss |
 | --- | --- | --- |
-| [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Cut the curtains and break Prism’s spines | 128 / 152 |
-| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Bait a strike onto Anvil’s presses and overload the furnace | 142 / 156 |
-| [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Rescue up to 22 crew from the moving gaps before extraction | 154 |
+| [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Cut the curtains and break Prism’s spines | 104 / 136 |
+| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Bait a strike onto Anvil’s presses and overload the furnace | 116 / 144 |
+| [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Rescue up to 22 crew from the moving gaps before extraction | 138 |
 | [06 · Verdant Veil](https://wildelmo.github.io/rift-quest/?stage=6) | Silence five spirals by breaking Orchid’s petals | 116 / 138 |
 | [07 · Thunderhead](https://wildelmo.github.io/rift-quest/?stage=7) | Bait Fulcrum’s lightning marks one chime at a time | 168 / 178 |
 | [08 · Mirror Sea](https://wildelmo.github.io/rift-quest/?stage=8) | Follow Gemini’s shared light until the twins split | 132 / 162 |

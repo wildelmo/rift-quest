@@ -7,25 +7,37 @@ const dorian = [0, 2, 3, 5, 7, 9, 10];
 const major = [0, 2, 4, 5, 7, 9, 11];
 
 export const THEMES = {
+  // Long lines across the bar, written in MIDI pitch and sixteenths.
+  // [bar, offset, note, duration]. Leave a breath after each phrase.
   glass: {
-    bpm: 128, tonic: 40, mode: dorian, voice: 'keys',
-    chords: [0, 3, 5, 1, 2, 6, 3, 4, 0, 3, 2, 6],
-    beat: [0, 7, 10, 14], bass: [0, 3, 6, 10, 12], rhythm: [0, 3, 7, 10, 12],
-    call: [4, 8, 9, 5, 4], reply: [11, 9, 8, 4, 5],
-    boss: { bpm: 152, chords: [0, 0, 5, 4, 2, 1, 3, 6], motif: [9, 8, 4, 2, 0], beat: [0, 3, 7, 9, 12] },
+    bpm: 104, tonic: 40, mode: dorian, voice: 'ice', half: true,
+    chords: [0, 0, 3, 3, 5, 5, 1, 6, 0, 2, 3, 6],
+    beat: [0, 7, 11], bass: [0, 6, 11],
+    line: [[0, 6, 59, 16], [1, 8, 54, 7], [2, 0, 57, 22], [4, 8, 64, 14],
+      [5, 8, 61, 8], [6, 0, 57, 18], [8, 2, 54, 10], [8, 13, 55, 14],
+      [9, 13, 59, 8], [10, 6, 57, 8], [11, 0, 54, 12]],
+    boss: { bpm: 136, chords: [0, 0, 5, 4, 2, 1, 3, 6], beat: [0, 3, 7, 9, 12],
+      line: [[0, 0, 47, 9], [0, 11, 52, 7], [1, 5, 54, 10], [2, 0, 49, 17],
+        [4, 0, 55, 11], [4, 12, 59, 7], [5, 7, 57, 12], [6, 9, 52, 11], [7, 6, 50, 7]] },
   },
   forge: {
-    bpm: 142, tonic: 36, mode: minor, voice: 'brass', toms: true,
-    chords: [0, 0, 2, 1, 5, 4, 3, 4, 0, 2, 6, 4],
-    beat: [0, 4, 6, 8, 12], bass: [0, 2, 4, 7, 8, 12, 14], rhythm: [0, 2, 4, 8, 11, 12],
-    call: [0, 0, 4, 3, 2, 0], reply: [7, 4, 5, 4, 1, 2],
-    boss: { bpm: 156, chords: [0, 1, 0, 4, 5, 3, 1, 0], motif: [7, 2, 2, 3, 4, 1], beat: [0, 2, 5, 8, 10, 13] },
+    bpm: 116, tonic: 36, mode: [0, 1, 3, 5, 7, 8, 10], voice: 'iron', toms: true,
+    chords: [0, 0, 1, 0, 5, 5, 3, 4, 0, 0, 1, 6],
+    beat: [0, 3, 8, 14], bass: [0, 3, 8, 11, 14],
+    line: [[0, 0, 48, 11], [1, 0, 43, 5], [1, 10, 48, 4], [2, 0, 49, 15],
+      [3, 2, 48, 7], [4, 0, 51, 25], [6, 7, 53, 7], [7, 0, 55, 9],
+      [8, 0, 48, 5], [8, 8, 48, 5], [9, 3, 55, 11], [10, 0, 56, 13], [11, 3, 53, 7]],
+    boss: { bpm: 144, chords: [0, 1, 0, 0, 5, 3, 1, 1], beat: [0, 3, 6, 8, 11, 14],
+      line: [[0, 0, 48, 6], [0, 8, 48, 5], [1, 0, 49, 11], [2, 0, 43, 18],
+        [3, 8, 48, 5], [4, 0, 56, 14], [5, 0, 53, 9], [5, 12, 48, 4], [6, 0, 49, 21]] },
   },
   drift: {
-    bpm: 154, tonic: 41, mode: minor, voice: 'reed',
-    chords: [0, 4, 5, 2, 3, 4, 6, 4, 5, 6, 0, 4],
-    beat: [0, 5, 8, 11, 14], bass: [0, 2, 3, 6, 8, 10, 11, 14], rhythm: [0, 4, 7, 10],
-    call: [0, 2, 4, 8], reply: [9, 7, 4, 5],
+    bpm: 138, tonic: 41, mode: minor, voice: 'felt', half: true,
+    chords: [0, 5, 2, 6, 3, 5, 0, 0, 5, 6, 2, 4],
+    beat: [0, 6, 10, 13], bass: [0, 3, 6, 10, 13],
+    line: [[0, 2, 60, 8], [0, 12, 65, 9], [1, 8, 63, 7], [2, 7, 60, 15],
+      [3, 8, 58, 9], [4, 0, 53, 17], [5, 4, 56, 8], [6, 0, 60, 19],
+      [8, 0, 65, 11], [8, 12, 68, 9], [9, 7, 67, 7], [10, 0, 63, 9], [10, 10, 60, 15]],
   },
   veil: {
     bpm: 116, tonic: 38, mode: dorian, voice: 'bell',
@@ -88,6 +100,10 @@ export function suite(key) {
         const p = pitch(d + i) + 12;
         return p > 68 ? p - 12 : p;
       });
+      if (part.line) {
+        const melody = part.line.filter(([bar]) => bar === n).map(note => note.slice(1));
+        return [root, voicing, melody, [[n % 2 ? 3 : 10, voicing[(n + 1) % 4]]]];
+      }
       const lift = !boss && n >= 4 && n < 8;
       const motif = boss ? part.motif : n % 2 ? theme.reply : theme.call;
       const rhythm = boss ? part.beat : theme.rhythm;

@@ -85,7 +85,7 @@ function impact(ctx, out, drive) {
   return ws;
 }
 
-// The player and reward sounds share the same struck-glass colour as the score.
+// Short, pitched transients for equipment and input feedback.
 function chime(ctx, out, f, t, gain, dur = 0.28) {
   tone(ctx, out, { t, f0: f, dur, gain, attack: 0.004 });
   tone(ctx, out, { t, f0: f * 2.006, dur: dur * 0.72, gain: gain * 0.38 });
@@ -114,10 +114,10 @@ const RECIPES = {
   }],
   upgrade: [1.05, (c, o) => {
     // Open fifths leave space for either stage's major or minor third.
-    [294, 440, 587, 659, 880, 1175].forEach((f, i) => {
-      chime(c, o, f, [0, 0.052, 0.104, 0.21, 0.262, 0.314][i], i === 5 ? 0.25 : 0.19, 0.62);
-    });
-    tone(c, o, { f0: 147, f1: 294, dur: 0.48, gain: 0.19, attack: 0.04 });
+    chime(c, o, 294, 0, 0.22, 0.63);
+    chime(c, o, 440, 0.118, 0.17, 0.81);
+    noise(c, o, { f0: 460, f1: 2160, dur: 0.48, gain: 0.25, attack: 0.17 });
+    tone(c, o, { f0: 110, f1: 147, dur: 0.83, gain: 0.34, attack: 0.036 });
   }],
   graze: [0.12, (c, o) => {
     // A fast, airy Doppler pass in the gap between the shot and the snare.
@@ -125,10 +125,14 @@ const RECIPES = {
     tone(c, o, { f0: 2300, f1: 1250, t: 0.008, dur: 0.079, gain: 0.071 });
   }],
   powerup: [0.8, (c, o) => {
-    [440, 587, 698, 659, 880, 1175].forEach((f, i) => chime(c, o, f, i * 0.062, 0.21, 0.39));
+    noise(c, o, { dur: 0.13, gain: 0.23, f0: 3500, f1: 560 });
+    tone(c, o, { f0: 88, f1: 220, dur: 0.39, gain: 0.32, attack: 0.02 });
+    chime(c, o, 330, 0.07, 0.23, 0.6);
+    chime(c, o, 440, 0.105, 0.14, 0.5);
   }],
   drop: [0.8, (c, o) => {
-    [880, 1175, 1319].forEach((f, i) => chime(c, o, f, i * 0.085, 0.23 - i * 0.02, 0.53));
+    chime(c, o, 588, 0, 0.18, 0.41);
+    chime(c, o, 392, 0.112, 0.22, 0.61);
   }],
   wave: [1.1, (c, o) => {
     const ws = impact(c, o, 4);
@@ -209,10 +213,13 @@ const RECIPES = {
     chime(c, o, 440, 0.045, 0.13);
   }],
   coin: [0.145, (c, o) => {
-    chime(c, o, 1175, 0, 0.096, 0.125);
+    tone(c, o, { f0: 587, f1: 584, dur: 0.119, gain: 0.087, attack: 0.006 });
+    noise(c, o, { dur: 0.042, f0: 3400, f1: 970, gain: 0.09 });
   }],
   extend: [1.1, (c, o) => {
-    [587, 740, 880, 1175, 1480].forEach((f, i) => chime(c, o, f, i * 0.094, 0.174, 0.58));
+    chime(c, o, 294, 0, 0.25, 0.65);
+    chime(c, o, 440, 0.154, 0.24, 0.76);
+    chime(c, o, 587, 0.24, 0.16, 0.77);
   }],
   thrum: [2.25, (c, o) => {
     for (const [f0, gain] of [[73.4, 0.4], [110, 0.22], [146.8, 0.2], [149.5, 0.14]]) {

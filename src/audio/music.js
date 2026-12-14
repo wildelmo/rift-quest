@@ -1,7 +1,7 @@
 import { RATE, STEMS } from './score.js';
 
 // Stage and boss each run as a single phase-locked, multichannel loop. Waves
-// trade the two melodic parts. The lattice exposes the clockwork arpeggio
+// trade the two melodic parts. The lattice brings up the piano
 // during the laser patterns, and the pulse drops back as the eye opens.
 export const ARRANGEMENTS = {
   silent: {},
