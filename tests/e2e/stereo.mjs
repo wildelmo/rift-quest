@@ -5,18 +5,34 @@ import { resolve } from 'node:path';
 import { preview } from 'vite';
 import { installQuest, launch } from './harness.mjs';
 
-const solar = process.env.RIFT_SOLAR === '1';
-const finale = process.env.RIFT_STAGE === '12';
-const scenes = finale ? [
-  { name: 'Signal Return', wave: 0, steps: 480, phase: 'dormant' },
-  { name: 'Zenith', wave: 3, steps: 900, phase: 'spires' },
-] : solar ? [
-  { name: 'Eclipse Tide', wave: 1, steps: 960, phase: 'dormant' },
-  { name: 'The Helix', wave: 3, steps: 900, phase: 'orbit' },
-] : [
-  { name: 'Spiral Garden', wave: 1, steps: 480, phase: 'dormant' },
-  { name: 'The Gyre', wave: 4, steps: 960, phase: 'crown' },
-];
+const stage = Number(process.env.RIFT_STAGE || (process.env.RIFT_SOLAR === '1' ? 2 : 1));
+const scenes = {
+  1: [
+    { name: 'Spiral Garden', wave: 1, steps: 480, phase: 'dormant' },
+    { name: 'The Gyre', wave: 4, steps: 960, phase: 'crown' },
+  ],
+  2: [
+    { name: 'Eclipse Tide', wave: 1, steps: 960, phase: 'dormant' },
+    { name: 'The Helix', wave: 3, steps: 900, phase: 'orbit' },
+  ],
+  3: [
+    { name: 'Weavers', wave: 0, steps: 318, phase: 'dormant' },
+    { name: 'Prism', wave: 3, steps: 715, phase: 'spines' },
+  ],
+  4: [
+    { name: 'Hammer Fall', wave: 0, steps: 316, phase: 'dormant' },
+    { name: 'Anvil', wave: 3, steps: 735, phase: 'press' },
+  ],
+  5: [
+    { name: 'Life Signals', wave: 0, steps: 448, phase: 'transit' },
+    { name: 'Escape Vector', wave: 2, steps: 456, phase: 'transit' },
+  ],
+  12: [
+    { name: 'Signal Return', wave: 0, steps: 480, phase: 'dormant' },
+    { name: 'Zenith', wave: 3, steps: 900, phase: 'spires' },
+  ],
+}[stage];
+assert.ok(scenes, 'No stereo test scenes for stage ' + stage);
 
 // Don't let an arbitrary number of browser callbacks on the title screen
 // advance the seeded simulation before a session is ready.
@@ -59,7 +75,7 @@ async function sample({ wave, steps }) {
         rows.push({
           calls: info.render.calls, triangles: info.render.triangles,
           eyes: renderer.xr.getCamera().cameras.filter(c => c.viewport.z > 0 && c.viewport.w > 0).length,
-          phase: game.boss.phase,
+          phase: game.boss?.phase ?? 'transit',
           enemies: game.enemies.length, bullets: game.bullets.count, shots: game.shots.live.length,
           ship: game.ship.pos.toArray().map(v => Math.round(v * 1000)),
         });
@@ -98,7 +114,7 @@ try {
         page.on('pageerror', e => errors.push(e.message));
         page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
         await installQuest(page, init);
-        await page.goto(server.resolvedUrls.local[0] + '?god&mute&seed=412' + (finale ? '&stage=12' : solar ? '&stage=2' : ''));
+        await page.goto(server.resolvedUrls.local[0] + '?god&mute&seed=412' + (stage === 1 ? '' : '&stage=' + stage));
         await page.click('#btn-' + mode);
         await page.waitForFunction(() => window.roomReady && window.__rift.renderer.xr.isPresenting &&
           window.__rift.renderer.xr.getSession()?.inputSources.length === 2);

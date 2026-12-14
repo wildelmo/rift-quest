@@ -163,7 +163,7 @@ renders 23 variations across 11 combat cues and reuses the buffers during play.
 
 ## Beyond Solar Wake
 
-The [campaign plan](production/design/frontier.md) covers the new worlds.
+The [campaign plan](production/design/frontier.md) covers the new worlds. See the [stages 3–5 playtest](production/qa/flight-test.md) for screenshots and Quest checks.
 The following links launch practice in the published build. For the planetary
 panoramas use VR or screen mode. Mixed reality keeps your room visible and
 changes the light on the portals, wall panels and flight deck.

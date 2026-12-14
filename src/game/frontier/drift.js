@@ -1,6 +1,6 @@
 import { BoxGeometry, DodecahedronGeometry, TorusGeometry } from 'three';
 import { launch, v, gate, rake, centre } from './flight.js';
-import { Enemy } from '../enemies.js';
+import { Enemy, showPickupThroughHull } from '../enemies.js';
 import { ModelBuilder } from '../models.js';
 import { bulletSpeed } from '../bullets.js';
 import { COLORS } from '../fx.js';
@@ -58,6 +58,7 @@ class Rescue {
   constructor(g, route, angle, gap, offset, speed) {
     this.game = g;
     this.group = lifeboat();
+    if (g.options?.xr) showPickupThroughHull(this.group);
     this.pos = this.group.position.set(cos(angle) * gap - sin(angle) * offset,
       sin(angle) * gap + cos(angle) * offset, -1.34);
     this.speed = speed * bulletSpeed();

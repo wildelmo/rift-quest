@@ -44,6 +44,11 @@ function probe() {
 
     game.heldHand = 'right';
     game.startGame();
+    // Let the first Drift Belt gate reach its rescue launch. Keep the
+    // simulation still for all subsequent depth comparisons.
+    game.scheduler.update(6.35);
+    const pod = game.pickups.find(p => p.route);
+    bullets.clear();
     for (const child of room.arena.children) child.visible = false;
     ship.pos.set(0, 0, 0);
     ship.quat.identity();
@@ -51,7 +56,7 @@ function probe() {
     ship.group.visible = false;
     baseline = draw().slice();
     game.spawnPickup('P', new THREE.Vector3(0, 0, -0.18));
-    const weapon = game.pickups[0];
+    const weapon = game.pickups.at(-1);
     for (const z of [-2.8, -0.5, -0.18, 0.12]) {
       weapon.pos.set(0, 0.26, z);
       weapon.model.rotation.y = z * 5;
@@ -74,7 +79,7 @@ function probe() {
     // left eye lost the whole weapon capsule at x = .04, including its tag.
     for (const type of ['P', 'S', 'B', 'O', 'rail', 'swarm', 'classic']) {
       if (type !== 'P') game.spawnPickup(type, new THREE.Vector3());
-      const pickup = game.pickups.at(-1);
+      const pickup = type === 'P' ? weapon : game.pickups.at(-1);
       pickup.group.visible = true;
       pickup.pos.set(type === 'P' ? 0.04 : -0.04, -0.3915, -0.58);
       pickup.model.rotation.y = 1.4;
@@ -86,6 +91,10 @@ function probe() {
       sample(type + ' tag');
       pickup.group.visible = false;
     }
+    pod.group.visible = true;
+    pod.pos.set(0.04, -0.3915, -0.58);
+    sample('rescue pod behind wing');
+    pod.group.visible = false;
     const target = { x: 0, y: 0, z: 0, present: true, active: true };
     bullets._star(0.14, -0.3915, -0.58);
     bullets.render(target, true);
@@ -110,7 +119,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await installQuest(page);
-    await page.goto(server.url + '?mute&seed=412');
+    await page.goto(server.url + '?mute&seed=412&stage=5');
     await page.click('#btn-' + mode);
     await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting && window.__rift.game.headWorld.y > 1.55 &&
       window.__rift.renderer.xr.getCamera().cameras.length === 2);
@@ -121,6 +130,10 @@ try {
     assert.equal(error, 0);
     assert.deepEqual(eyes, [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]]);
     assert.deepEqual(rows.cleared, [0, 0]);
+    // The hull itself can be visible in one eye only. Losing the green
+    // cross and ring behind the wing used to leave under 10% in the other.
+    const pod = rows['rescue pod behind wing'];
+    assert.ok(Math.min(...pod) > Math.max(...pod) / 3, mode + ' asymmetric rescue signal ' + pod);
     assert.ok(rows['left only'][0] > 0 && rows['left only'][1] === 0, 'detect a deliberate one-eye failure');
     for (const [name, [left, right]] of Object.entries(rows)) {
       if (name === 'left only' || name === 'cleared') continue;
