@@ -31,10 +31,13 @@ function probe() {
       return pixels;
     };
     let baseline;
-    const sample = name => {
+    const sample = (name, withoutPanel) => {
       const frame = draw();
       const counts = [0, 0];
       for (let i = 0; i < frame.length; i += 4) {
+        // Ignore the part of the bubble outside the painted panel and
+        // the pixels where the solid hull already hides the readout.
+        if (withoutPanel && Math.abs(baseline[i + 2] - withoutPanel[i + 2]) < 20) continue;
         const delta = Math.max(Math.abs(frame[i] - baseline[i]), Math.abs(frame[i + 1] - baseline[i + 1]),
           Math.abs(frame[i + 2] - baseline[i + 2]));
         if (delta > 40) counts[(i / 4) % w < w / 2 ? 0 : 1]++;
@@ -68,6 +71,32 @@ function probe() {
       if (!game.deflector.activate()) throw Error('Deflector unavailable');
       for (let i = 0; i < 50; i++) step();
       compare('stolen hunter', game.boss.wing.model);
+
+      // Fly along the line of sight to each panel, then behind it.
+      // Only the nearer shield should contribute light over its surface.
+      const { hud } = game;
+      for (const child of room.arena.children) child.visible = child === ship.group || child === hud.root;
+      for (const child of hud.root.children) child.visible = false;
+      ship.shield = true;
+      ship.update(0, { trigger: false }, { firing: false, headLocal: game.headLocal });
+      hud._drawStrip();
+      hud._drawBossBar();
+      hud.showBanner('WAVE 1', 'HOT PURSUIT');
+      hud.showHint('HIJACK');
+      for (const name of ['strip', 'bossBar', 'banner', 'hint']) {
+        const panel = hud[name];
+        for (const front of [true, false]) {
+          ship.pos.lerpVectors(game.headLocal, panel.mesh.position, front ? 0.48 : 1.2);
+          panel.opacity = 0;
+          ship.shieldMesh.visible = false;
+          const withoutPanel = draw().slice();
+          panel.opacity = 1;
+          baseline = draw().slice();
+          ship.shieldMesh.visible = true;
+          sample((front ? 'shield over ' : 'shield behind ') + name, withoutPanel);
+        }
+        panel.opacity = 0;
+      }
       return { w, h, eyes, rows, error: gl.getError() };
     }
     // Let the first Drift Belt gate reach its rescue launch. Keep the
@@ -136,17 +165,18 @@ function probe() {
   }
 }
 
+const stages = [4, 5].filter(stage => !process.env.RIFT_STAGE || stage === Number(process.env.RIFT_STAGE));
+assert.ok(stages.length, 'Eye tests cover stages 4 and 5');
 const server = await serve(4801);
 const browser = await launch();
-const forge = process.env.RIFT_STAGE === '4';
 try {
-  for (const mode of ['ar', 'vr']) {
+  for (const stage of stages) for (const mode of ['ar', 'vr']) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 600 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     await installQuest(page);
-    await page.goto(server.url + '?mute&seed=412&stage=' + (forge ? 4 : 5));
+    await page.goto(server.url + '?mute&seed=412&stage=' + stage);
     await page.click('#btn-' + mode);
     await page.waitForFunction(() => window.__rift.renderer.xr.isPresenting && window.__rift.game.headWorld.y > 1.55 &&
       window.__rift.renderer.xr.getCamera().cameras.length === 2);
@@ -156,7 +186,15 @@ try {
     assert.deepEqual(errors, []);
     assert.equal(error, 0);
     assert.deepEqual(eyes, [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]]);
-    if (!forge) {
+    if (stage === 4) {
+      // At this viewport a visible rim affects over 150 pixels in each
+      // eye. Allow a few blended edge pixels through the translucent glass.
+      for (const name of ['strip', 'bossBar', 'banner', 'hint']) {
+        const front = rows['shield over ' + name], back = rows['shield behind ' + name];
+        assert.ok(Math.min(...front) >= 80, `${mode} shield clipped by ${name}: ${front}`);
+        assert.ok(Math.max(...back) <= 16, `${mode} shield leaking through ${name}: ${back}`);
+      }
+    } else {
       assert.deepEqual(rows.cleared, [0, 0]);
       // The hull itself can be visible in one eye only. Losing the green
       // cross and ring behind the wing used to leave under 10% in the other.
@@ -165,10 +203,10 @@ try {
       assert.ok(rows['left only'][0] > 0 && rows['left only'][1] === 0, 'detect a deliberate one-eye failure');
     }
     for (const [name, [left, right]] of Object.entries(rows)) {
-      if (name === 'left only' || name === 'cleared') continue;
+      if (name === 'left only' || name === 'cleared' || name.startsWith('shield ')) continue;
       assert.ok(Math.min(left, right) >= 3, `${mode} ${name} visible pixels: L ${left} R ${right}`);
     }
-    console.log('Stereo pixels OK', mode, rows);
+    console.log('Stereo pixels OK', stage, mode, rows);
   }
 } finally {
   await browser.close();

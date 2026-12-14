@@ -57,7 +57,7 @@ At power 3 or above, move the ship onto a labeled gun and hold it there briefly.
 - After a build, `node tests/e2e/forge.mjs` captures a hunter and launches it again during Flashpoint. It interrupts Anvil's first rush, allows the second to land and checks victory and cleanup. Set `CAPTURE` to a directory to save the encounters. The run protects the pilot and briefly withholds fire to let each attack develop.
 - `RIFT_STAGE=4 node tests/e2e/quest.mjs` uses the opposite controller's trigger to capture a hunter while flying left-handed in mixed reality and right-handed in VR.
 - `node tests/e2e/weapons.mjs` checks combat drops, both swaps, skipping, carrying into the next stage, continuing, restarting and returning to Classic.
-- `RIFT_STAGE=4 npm run eyes` compares the two rendered views with and without the targeting mark and captured hunter. The standard `npm run eyes` checks the rescue pod, incoming fire, and pickup bodies and labels.
+- `npm run eyes` checks both eye views for the targeting mark, captured hunter, [shield overlap](rift.md#visibility-in-each-eye), rescue pod, incoming fire and pickup labels. Set `RIFT_STAGE=4` or `RIFT_STAGE=5` to run one fixture.
 - `RIFT_STAGE=3 npm run stereo` samples 48 frames per scene in both modes. Substitute 4 or 5 for the other encounters. The table reports mean draw calls across both eyes. These are emulated Quest 3 submissions. Headset frame rate, player fatigue and the feel of the new timing still need an on-device check.
 
 | Scene | Mixed reality | VR |

@@ -57,6 +57,9 @@ export class Hud {
     this.bossBar = surface(0.78, 0.076, 1250, 32);
     this.banner = surface(0.82, 0.165, 1250, 33);
     this.hint = surface(0.7, 0.068, 1250, 34);
+    this.readouts = [this.strip, this.bossBar, this.banner, this.hint].map(panel => ({
+      panel, overlayOrder: panel.mesh.renderOrder,
+    }));
     this.panel = surface(0.75, 0.50, 1440, 35);
     this.medal = surface(0.75, 0.08, 1250, 35);
     this.reticle = surface(0.22, 0.22, 1000, 31);
@@ -99,7 +102,12 @@ export class Hud {
   layout() {
     const { menu, diffBar, arena } = this.game;
     const camera = this.desktopCamera;
-    for (const p of [this.strip, this.hint, this.banner, this.bossBar]) p.material.depthTest = !camera;
+    // Neither the shield nor the readouts write depth. Give them the same
+    // XR render order so Three sorts them back to front as the hand moves.
+    for (const { panel, overlayOrder } of this.readouts) {
+      panel.material.depthTest = !camera;
+      panel.mesh.renderOrder = camera ? overlayOrder : this.game.ship.shieldMesh.renderOrder;
+    }
     if (!camera) {
       // Keep the interactive panels roughly 1.1 m from the reference head.
       // Only the wrist readout moves with a controller.

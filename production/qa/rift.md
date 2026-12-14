@@ -154,6 +154,15 @@ two cameras with a zero-width viewport on the right. The older draw counts
 below measure submissions only. The current tests enable stereo explicitly
 and verify two separate viewports. Pixel readback runs only in the test.
 
+The Stage 4 fixture places the shielded ship in front of each readout, then
+behind it. It counts the pixels where switching on the shield changes the
+visible panel. The scoreboard, boss health bar, wave banner and hint must
+all show the nearer shield in both eyes. The farther shield should only
+show faintly through the glass. These crops compare the same two poses
+in the left eye with the room hidden.
+
+![Shield crossing the boss health bar and scoreboard before and after the XR draw order fix](shield-check.png)
+
 In a 600 × 600 viewport per eye, the Kestrel hid a weapon pickup from the
 left eye at arena coordinates (0.04, −0.3915, −0.58) metres. The test counts
 pixels whose colour changes by more than 40 in any RGB channel when the

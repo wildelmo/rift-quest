@@ -198,7 +198,7 @@ npm run build        # static site in dist/
 export CHROMIUM_PATH=/usr/bin/chromium  # adapt to your Chrome or Chromium
 npm run e2e          # build, launcher, menu, Quest emulation, effects, campaign, audio
 npm run profile      # sample two fixed desktop scenes from the built site
-npm run eyes         # check actual left/right pickup and projectile pixels after a build
+npm run eyes         # check shield overlap, pickups and projectiles in both XR eyes after a build
 npm run stereo       # count draws and triangles for both eyes in emulated MR and VR
 npm run balance      # fly three seeds per difficulty with damage on and no continues
 npm run soak         # play Normal, Hard and Easy in one browser
