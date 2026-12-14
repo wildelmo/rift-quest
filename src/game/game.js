@@ -6,7 +6,7 @@ import { chainMultiplier, clamp, rand } from '../engine/math.js';
 import { Fx, COLORS } from './fx.js';
 import { EnemyBullets, Lasers } from './bullets.js';
 import { Ship, PlayerShots, SHIP } from './player.js';
-import { Swarm, Pickup, chooseCapsule, CAPSULES, MAX_BOMBS } from './enemies.js';
+import { Swarm, Pickup, chooseCapsule, offerWeapons, WEAPONS, CAPSULES, MAX_BOMBS } from './enemies.js';
 import { CAMPAIGN } from './campaign.js';
 import { deflectDrill } from './drill.js';
 import { Deflector } from './deflector.js';
@@ -208,7 +208,7 @@ export class Game {
     // upgrades earned there. A continue keeps them and resets the score.
     this.carry = {
       score: this.score, mods: [...this.mods], continues: this.continues,
-      level: this.ship.level, optionCount: this.ship.optionCount, shield: this.ship.shield,
+      weapon: this.ship.weapon, level: this.ship.level, optionCount: this.ship.optionCount, shield: this.ship.shield,
       lives: Math.max(2, this.ship.lives), bombs: Math.max(1, this.ship.bombs),
     };
     this._attach(hand);
@@ -236,8 +236,9 @@ export class Game {
       this.continues = this.carry?.continues || 0;
       this.hintsShown = {};
     }
-    const keepPower = continuing ? { level: this.ship.level, options: this.ship.optionCount } : null;
+    const keepPower = continuing ? { weapon: this.ship.weapon, level: this.ship.level, options: this.ship.optionCount } : null;
     this.ship.reset();
+    if (keepPower || this.carry) this.ship.equip((keepPower || this.carry).weapon);
     if (keepPower) { this.ship.level = Math.max(2, keepPower.level); this.ship.optionCount = Math.max(1, keepPower.options); }
     if (!continuing && this.carry) {
       const { level, optionCount, lives, bombs, shield, score } = this.carry;
@@ -348,8 +349,12 @@ export class Game {
     this.scheduler.start((function* (g) {
       yield 1.2;
       const p = r.mouth(new THREE.Vector3(), 0.1);
-      g.spawnPickup(chooseCapsule(g.ship), p);
+      const reward = chooseCapsule(g.ship);
+      const canSwap = (g.ship.level >= 3 || g.ship.weapon !== 'classic') && (g.boss || w.id < g.waves.length);
+      const offer = canSwap && offerWeapons(g, p);
+      if (!canSwap || reward !== 'P' || g.ship.level < 4) g.spawnPickup(reward, p);
       yield 1.5;
+      if (offer && !offer.taken) g.hud.showHint('FLY TO A GUN TO SWAP  ·  SKIP TO KEEP', 3.2);
       r.setOpen(0);
     })(this));
   }
@@ -624,10 +629,17 @@ export class Game {
     const ship = this.ship;
     let title = CAPSULES[p.type].name, what = '';
     let ok = true;
-    if (p.type === 'P') {
+    if (Object.hasOwn(WEAPONS, p.type)) {
+      ship.equip(p.type);
+      what = WEAPONS[p.type].detail;
+    } else if (p.type === 'P') {
       ok = ship.addLevel();
       title = ['', 'TWIN BLASTER', 'SPREAD SHOT', 'HOMING SEEKERS', 'MAX POWER'][ship.level];
       what = ['', '', 'extra angled shots', 'missiles hunt the nearest enemy', 'heavy bolts, 5-way spread'][ship.level];
+      if (ship.weapon !== 'classic') {
+        title = WEAPONS[ship.weapon].name + '  ·  POWER ' + ship.level;
+        what = 'increased damage';
+      }
     } else if (p.type === 'O') {
       ok = ship.addOption();
       title = `OPTION DRONE ×${ship.optionCount}`;
@@ -795,7 +807,7 @@ export class Game {
     let best = null, bestScore = -Infinity;
     const speed = Math.hypot(s.vx, s.vy, s.vz) || 1;
     for (const t of this.targets) {
-      if (!t.alive) continue;
+      if (!t.alive || s.hits?.has(t)) continue;
       const p = t.pos;
       const dx = p.x - s.x, dy = p.y - s.y, dz = p.z - s.z;
       const l = Math.hypot(dx, dy, dz);

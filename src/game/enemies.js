@@ -748,7 +748,14 @@ export class Swarm {
 
 // ------------------------------------------------------------------ pickups
 
+export const WEAPONS = {
+  rail: { color: 0xffa138, name: 'RAIL', tag: 'RAIL', css: '#ffbf64', detail: 'piercing precision shots' },
+  swarm: { color: 0x9962ff, name: 'SWARM', tag: 'SWARM', css: '#cc9fff', detail: 'seeking volleys' },
+  classic: { color: 0x42edec, name: 'CLASSIC', tag: 'CLASSIC', css: '#80fffb', detail: 'rapid fire and spread' },
+};
+
 export const CAPSULES = {
+  ...WEAPONS,
   P: { color: 0xff5a1f, name: 'WEAPON UP', tag: 'WEAPON', css: '#ff8a4a' },
   O: { color: 0xffb02e, name: 'OPTION DRONE', tag: 'DRONE', css: '#ffc85a' },
   S: { color: 0x2fd6ff, name: 'SHIELD', tag: 'SHIELD', css: '#6ae6ff' },
@@ -814,6 +821,27 @@ export class Pickup {
   update(dt) {
     this.t += dt;
     const ship = this.game.ship;
+    // Weapon offers share a pack. They stay in separate lanes, never
+    // magnetize and expire together as soon as the pilot takes one.
+    if (this.offer) {
+      const offer = this.offer;
+      this.pos.lerpVectors(offer.start, this.lane, easeInOutCubic(Math.min(1, this.t / 1.2)));
+      this.model.rotation.y += dt * 2;
+      const aligned = Math.hypot(ship.pos.x - this.lane.x, ship.pos.y - this.lane.y) < 0.059;
+      // A parked ship must never silently accept a new kit.
+      if (!aligned) this.armed = true;
+      this.dwell = ship.active && this.armed && aligned && this.t > 1.1 ? this.dwell + dt : 0;
+      this.model.scale.setScalar(1.17 + this.dwell * 2);
+      if (!offer.taken && this.dwell >= 0.16) {
+        offer.taken = true;
+        this.game.onPickup(this);
+      }
+      if (offer.taken || this.t >= 5.2) {
+        this.alive = false;
+        this.game.arena.remove(this.group);
+      }
+      return;
+    }
     // drift into the action zone, then hover gently, then home to the ship when near
     const target = _v.set(clamp(this.pos.x, -0.35, 0.35), clamp(this.pos.y, -0.2, 0.25), -0.18);
     const toShip = _v2.subVectors(ship.pos, this.pos);
@@ -840,6 +868,22 @@ export class Pickup {
     // blink before expiring
     this.group.visible = this.t < 13 || Math.floor(this.t * 8) % 2 === 0;
   }
+}
+
+export function offerWeapons(g, start) {
+  const offer = { start: start.clone(), taken: false };
+  const choices = Object.keys(WEAPONS).filter(key => key !== g.ship.weapon);
+  choices.forEach((weapon, i) => {
+    const pickup = new Pickup(g, weapon, start);
+    pickup.offer = offer;
+    pickup.dwell = 0;
+    pickup.lane = new THREE.Vector3(i ? 0.194 : -0.194, 0.065, -0.063);
+    pickup.label.scale.multiplyScalar(1.5);
+    pickup.label.position.y = 0.051;
+    g.pickups.push(pickup);
+  });
+  g.sfx.play('drop', g.worldPos(start), { vol: 0.75 });
+  return offer;
 }
 
 /** Choose the capsule type the player most needs. */

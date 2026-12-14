@@ -114,10 +114,15 @@ detail. Your choices stay on this device.
   An armor strike gives a lighter metallic sound. Badly damaged fighters lose a wing and
   trail sparks. Their wreckage is harmless.
 - **Power capsules** drop from every second formation you wipe out and from larger enemies.
-  - **P** raises weapon power. At level 2 you add spread shots, at 3 homing seekers, and at 4 the main guns get heavier.
+  - **P** raises weapon power. Rail and Swarm gain damage each level. With Classic, at level 2 you add spread shots, at 3 homing seekers, and at 4 the main guns get heavier.
   - **O** adds an *Option* drone that follows your hand's path, up to three.
   - **S** gives you a shield.
   - **B** gives you an extra bomb.
+- **Weapon swaps.** At power 3 and above, hover your ship briefly over one of two labeled guns
+  between waves. Stay in the middle to keep your gun. **Rail** pierces a line of enemies in one
+  shot. **Swarm** launches guided volleys that fan out and track separate targets. **Classic**
+  restores rapid fire, spread and seekers. Your drones follow the new firing pattern.
+  A lost ship costs a power level and keeps your weapon. You can switch back at the next break.
 - **Hazards.** Pivot mines warp in right next to your ship, blink while arming, then sweep
   rotating lasers around their pivot before bursting into a ring of bullets. Shoot them first
   to disarm them. Hornets flare a warning and then dive straight at you, and wraiths hop
@@ -163,9 +168,9 @@ changes the light on the portals, wall panels and flight deck.
 
 | Stage | Objective | Music BPM, flight / boss |
 | --- | --- | --- |
-| [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Slip through descending gates and shatter Prism | 128 / 152 |
-| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Dodge Anvil’s pistons and delayed shockwaves | 142 / 156 |
-| [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Survive the 32, 38 and 44 second extraction passages | 154 |
+| [03 · Glass Tide](https://wildelmo.github.io/rift-quest/?stage=3) | Cut the curtains and break Prism’s spines | 128 / 152 |
+| [04 · Ember Forge](https://wildelmo.github.io/rift-quest/?stage=4) | Bait a strike onto Anvil’s presses and overload the furnace | 142 / 156 |
+| [05 · Drift Belt](https://wildelmo.github.io/rift-quest/?stage=5) | Rescue up to 22 crew from the moving gaps before extraction | 154 |
 | [06 · Verdant Veil](https://wildelmo.github.io/rift-quest/?stage=6) | Silence five spirals by breaking Orchid’s petals | 116 / 138 |
 | [07 · Thunderhead](https://wildelmo.github.io/rift-quest/?stage=7) | Bait Fulcrum’s lightning marks one chime at a time | 168 / 178 |
 | [08 · Mirror Sea](https://wildelmo.github.io/rift-quest/?stage=8) | Follow Gemini’s shared light until the twins split | 132 / 162 |

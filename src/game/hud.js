@@ -407,7 +407,7 @@ export class Hud {
     const ship = g.ship;
     const deflect = pulseStatus(g.deflector);
     const chain = g.chain > 0 ? Math.ceil(clamp(g.chainTimer / 1.4, 0, 1) * 7) : 0;
-    const st = `${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${chain}|${g.waveLabel}|${g.options.practice}|${g.stageIndex}|${deflect}`;
+    const st = `${Math.floor(g.score)}|${ship.lives}|${ship.bombs}|${ship.level}|${ship.weapon}|${ship.optionCount}|${ship.shield}|${g.chainMult}|${chain}|${g.waveLabel}|${g.options.practice}|${g.stageIndex}|${deflect}`;
     if (st === this.stripState) return;
     this.stripState = st;
     const p = this.strip;
@@ -432,7 +432,8 @@ export class Hud {
     label(ctx, 'BOMBS', 638, 37, 33, C.text, center);
     icon(ctx, 'bomb', 608, 83, 48, ship.bombs ? C.pink : C.cool);
     label(ctx, String(ship.bombs), 665, 86, 53, C.light, center);
-    const power = ['', 'TWIN', 'SPREAD', 'SEEKER', 'MAX'][ship.level];
+    const power = ship.weapon !== 'classic' ? ship.weapon.toUpperCase() + ' ' + ship.level :
+      ['', 'TWIN', 'SPREAD', 'SEEKER', 'MAX'][ship.level];
     label(ctx, power, 738, 41, 36, C.amber, { fit: 158 });
     label(ctx, `OPT ${ship.optionCount}`, 738, 90, 35, C.light);
     if (ship.shield) icon(ctx, 'shield', 874, 88, 43);

@@ -24,6 +24,10 @@ const SPREAD = [0.19, -0.19, 0.38, -0.38];
 const MAX_POWER = [0.42, 1, 0.81];
 const EXHAUST = [0.47, 0.78, 0.95];
 
+const RAIL = [1, 0.56, 0.17];
+const SWARM = [0.72, 0.48, 1];
+const SIGHT = { classic: [0.35, 0.95, 1], rail: RAIL, swarm: SWARM };
+
 const aimVert = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -39,13 +43,14 @@ void main() {
 `;
 const aimFrag = /* glsl */ `
 uniform float uTime;
+uniform vec3 uSight;
 varying vec2 vUv;
 void main() {
   float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
   float fade = (1.0 - vUv.y) * (1.0 - vUv.y);
   float dash = 0.38 + 0.62 * step(0.46, fract(vUv.y * 22.0 - uTime * 2.0));
   float a = across * fade * dash;
-  gl_FragColor = vec4(vec3(0.35, 0.95, 1.0) * a, a * 0.7);
+  gl_FragColor = vec4(uSight * a, a * 0.7);
 }
 `;
 
@@ -207,7 +212,7 @@ export class PlayerShots {
       if (s.dead || s.age > s.life) { this._release(s); continue; }
       s.px = s.x; s.py = s.y; s.pz = s.z;
       if (s.kind === 'missile') {
-        if (!s.target || !s.target.alive) s.target = findTarget(s);
+        if (!s.target || !s.target.alive || s.hits?.has(s.target)) s.target = findTarget(s);
         const sp = Math.hypot(s.vx, s.vy, s.vz);
         if (s.target && s.age > 0.08) {
           const tp = s.target.aimPoint ? s.target.aimPoint(_v2) : _v2.copy(s.target.pos);
@@ -369,7 +374,7 @@ export class Ship {
     aimGeo.translate(0, 0.7, 0);
     this.aimMat = new THREE.ShaderMaterial({
       vertexShader: aimVert, fragmentShader: aimFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uSight: { value: new THREE.Color() } },
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     this.aim = new THREE.Mesh(aimGeo, this.aimMat);
@@ -412,7 +417,14 @@ export class Ship {
     }
   }
 
+  equip(weapon) {
+    this.weapon = weapon;
+    this.aimMat.uniforms.uSight.value.fromArray(SIGHT[weapon]);
+    this.fireTimer = this.missileTimer = this.volleys = 0;
+  }
+
   reset() {
+    this.equip('classic');
     this.level = 1;
     this.optionCount = 0;
     this.shield = false;
@@ -424,9 +436,6 @@ export class Ship {
     this.protectionSpan = 0;
     this.dead = false;
     this.deadTimer = 0;
-    this.fireTimer = 0;
-    this.volleys = 0;
-    this.missileTimer = 0;
     this.held = false;
     this.historyCount = 0;
     this.historyIndex = 0;
@@ -512,10 +521,11 @@ export class Ship {
     if (firing) {
       this.fireTimer -= dt;
       while (this.fireTimer <= 0) {
-        this.fireTimer += 1 / (SHIP.fireRate * (ctx.overdrive ? 1.25 : 1));
+        const rate = this.weapon === 'classic' ? SHIP.fireRate : 4;
+        this.fireTimer += 1 / (rate * (ctx.overdrive ? 1.25 : 1));
         this._volley(ctx);
       }
-      if (this.level >= 3) {
+      if (this.level >= 3 && this.weapon === 'classic') {
         this.missileTimer -= dt;
         if (this.missileTimer <= 0) {
           this.missileTimer = 0.42;
@@ -523,8 +533,8 @@ export class Ship {
         }
       }
     } else {
-      // the first shot of a new burst leaves immediately
-      this.fireTimer = 0;
+      // A tap cannot skip the recovery time of a heavy shot.
+      this.fireTimer = this.weapon === 'classic' ? 0 : Math.max(0, this.fireTimer - dt);
     }
 
     // ----- options follow the ship's path (Gradius multiples)
@@ -596,8 +606,10 @@ export class Ship {
     const dmg = max ? 1.4 : 1;
     const size = max ? 0.0085 : 0.0065;
     const col = max ? MAX_POWER : COLORS.cyan;
-    this._bolt(0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
-    this._bolt(-0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
+    if (this.weapon === 'classic') {
+      this._bolt(0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
+      this._bolt(-0.011, -0.007, -0.058, dir, dmg, size, col, max ? 0.07 : 0.05, ctx.pierce);
+    } else this._alternate(ctx, dir);
     this.volleys++;
     if (ctx.lance && this.volleys % 6 === 0) {
       this._bolt(0, 0, -0.062, dir, 4.5, 0.0105, COLORS.green, 0.15, true, SHAPE.LANCE);
@@ -611,6 +623,7 @@ export class Ship {
         this._bolt(-0.018 * side, -0.004, -0.055, d, 0.8, 0.005, COLORS.amber, 0.058);
       }
     }
+    if (this.weapon !== 'classic') return;
     if (L >= 2) {
       const up = _v2.set(0, 1, 0).applyQuaternion(this.quat);
       for (let i = 0; i < (max ? 4 : 2); i++) {
@@ -635,6 +648,37 @@ export class Ship {
     }
     this.sfx.play('shot', null, { vol: 0.32, minGap: 0.055 });
     if (this.volleys % 2 === 1) ctx.haptic?.(0.09, 9);
+  }
+
+  // Both kits replace the regular main guns, option fire and seeker timer.
+  // Tiers survive a swap. Losing a ship reduces output without switching guns.
+  _alternate(ctx, dir) {
+    const rail = this.weapon === 'rail';
+    const color = rail ? RAIL : SWARM;
+    const power = [0, 0.43, 0.63, 0.84, 1][this.level];
+    const nose = this.nosePoint(_v);
+    if (rail) {
+      this._bolt(0, 0, -0.068, dir, 15 * power, 0.008, color, 0.137, true, SHAPE.LANCE);
+    } else {
+      // Split into three paths before guidance takes over. Side paths can
+      // acquire flanking targets even when the centre path is lined up.
+      for (let i = -1; i <= 1; i++) {
+        const d = _v2.set(0.91 * i, i ? 0.28 : -0.46, -1.12).applyQuaternion(this.quat);
+        this.shots.spawn({ x: nose.x, y: nose.y, z: nose.z, vx: d.x, vy: d.y, vz: d.z,
+          kind: 'missile', life: 2.1, dmg: 4.35 * power, size: 0.0062, length: 0.043, color, pierce: ctx.pierce });
+      }
+    }
+    this.fx.ring(nose, rail ? 0.04 : 0.055, color, 0.14);
+    for (let i = 0; i < this.optionCount; i++) {
+      const p = this.optionPos(i, _v);
+      const d = rail ? dir : _v2.set((i % 2 ? 1 : -1) * 0.44, -0.24, -1).applyQuaternion(this.quat);
+      const speed = rail ? SHIP.boltSpeed : 1.27;
+      this.shots.spawn({ x: p.x, y: p.y, z: p.z, vx: d.x * speed, vy: d.y * speed, vz: d.z * speed,
+        kind: rail ? 'bolt' : 'missile', pierce: rail || ctx.pierce, dmg: 1.55 * power,
+        size: 0.005, length: rail ? 0.081 : 0.032, color });
+    }
+    this.sfx.play(rail ? 'lance' : 'shot', null, { vol: rail ? 0.62 : 0.46, rate: rail ? 0.78 : 1.43 });
+    ctx.haptic?.(rail ? 0.29 : 0.13, rail ? 28 : 17);
   }
 
   // Start in six distinct directions before the seekers acquire targets.

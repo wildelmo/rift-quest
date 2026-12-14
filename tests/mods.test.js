@@ -150,3 +150,44 @@ test('a wave timeout cancels delayed formation members, attack scripts and beams
   assert.ok(cleared);
   assert.ok(!g.enemies.some(e => e.alive));
 });
+
+test('Rail and Swarm replace the entire firing pattern including options and the seeker timer', () => {
+  for (const weapon of ['classic', 'rail', 'swarm']) {
+    const { ship, shots } = rig();
+    ship.level = 4;
+    ship.optionCount = 3;
+    ship.equip(weapon);
+    for (let i = 0; i < 59; i++) ship.update(1 / 60, { trigger: true }, { firing: true });
+    const missiles = shots.live.filter(s => s.kind === 'missile');
+    if (weapon === 'rail') {
+      assert.equal(shots.live.length, 16);
+      assert.equal(missiles.length, 0);
+      assert.ok(shots.live.every(s => s.pierce));
+    } else if (weapon === 'swarm') {
+      assert.equal(shots.live.length, 24);
+      assert.equal(missiles.length, shots.live.length);
+      assert.ok(new Set(missiles.map(s => s.vx)).size > 3);
+    } else {
+      assert.equal(shots.live.length, 12 * 9 + 6);
+      assert.equal(missiles.length, 6);
+    }
+    ship.kill();
+    assert.equal(ship.weapon, weapon);
+    assert.equal(ship.level, 3);
+    ship.respawn();
+    assert.equal(ship.weapon, weapon);
+    ship.reset();
+    assert.equal(ship.weapon, 'classic');
+  }
+});
+
+test('quick taps cannot bypass Rail cooldown and campaign upgrades still apply', () => {
+  const { ship, shots } = rig();
+  ship.equip('rail');
+  for (let i = 0; i < 118; i++) {
+    ship.update(1 / 60, { trigger: i % 2 === 0 }, { firing: true, lance: true, prism: true });
+  }
+  assert.equal(ship.volleys, 8);
+  assert.equal(shots.live.length, 8 * 3 + 1);
+  assert.ok(shots.live.every(s => Number.isFinite(s.vx + s.vz + s.vy)));
+});
